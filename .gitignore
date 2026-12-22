@@ -4,3 +4,9 @@ local.properties
 .idea/
 *.iml
 .kotlin/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.m3u
+*.m3u8
