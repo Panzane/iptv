@@ -1,0 +1,22 @@
+package com.flaxeo.iptv
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import com.flaxeo.iptv.ui.AppRoot
+import com.flaxeo.iptv.ui.theme.IptvTheme
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        app.castHub // initialise the Cast SDK on the main thread
+        lifecycleScope.launch { app.repository.loadCached() }
+        setContent {
+            IptvTheme { AppRoot() }
+        }
+    }
+}

@@ -1,0 +1,92 @@
+package com.flaxeo.iptv.ui
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.flaxeo.iptv.app
+import com.flaxeo.iptv.data.LibraryState
+import kotlinx.coroutines.flow.merge
+
+object Routes {
+    const val HOME = "home"
+    const val SETUP = "setup"
+    const val SERIES = "series/{name}"
+    const val PLAYER = "player/{id}"
+    fun series(name: String) = "series/${Uri.encode(name)}"
+    fun player(id: Int) = "player/$id"
+}
+
+@Composable
+fun AppRoot() {
+    val context = LocalContext.current
+    val repo = context.app.repository
+    val hub = context.app.castHub
+    val state by repo.state.collectAsState()
+    val nav = rememberNavController()
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        merge(repo.messages, hub.errors).collect { snackbar.showSnackbar(it) }
+    }
+
+    Surface(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            NavHost(nav, startDestination = Routes.HOME) {
+                composable(Routes.HOME) {
+                    val showSetup = state is LibraryState.NoPlaylist || state is LibraryState.Error ||
+                        (state is LibraryState.Loading && !repo.hasCachedPlaylist)
+                    when {
+                        showSetup -> SetupScreen(onDone = {})
+                        else -> HomeScreen(
+                            onOpenEntry = { nav.navigate(Routes.player(it.id)) },
+                            onOpenSeries = { nav.navigate(Routes.series(it.name)) },
+                            onOpenSettings = { nav.navigate(Routes.SETUP) },
+                            onOpenRemote = { url ->
+                                repo.library.entryByUrl(url)?.let { nav.navigate(Routes.player(it.id)) }
+                            },
+                        )
+                    }
+                }
+                composable(Routes.SETUP) {
+                    SetupScreen(onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })
+                }
+                composable(
+                    Routes.SERIES,
+                    arguments = listOf(navArgument("name") { type = NavType.StringType }),
+                ) { back ->
+                    SeriesScreen(
+                        name = back.arguments?.getString("name").orEmpty(),
+                        onBack = { nav.popBackStack() },
+                        onPlay = { nav.navigate(Routes.player(it.id)) },
+                    )
+                }
+                composable(
+                    Routes.PLAYER,
+                    arguments = listOf(navArgument("id") { type = NavType.IntType }),
+                ) { back ->
+                    PlayerScreen(entryId = back.arguments?.getInt("id") ?: 0, onBack = { nav.popBackStack() })
+                }
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
+        }
+    }
+}
