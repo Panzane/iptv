@@ -38,3 +38,6 @@ Installer sur le téléphone : `adb install -r app/build/outputs/apk/debug/iptv-
 - `cast/StreamRelay.kt`, `cast/RelayService.kt` — relais HTTP téléphone → TV, et service qui le garde actif écran éteint
 - `cast/Dlna.kt` — découverte SSDP et client SOAP AVTransport/RenderingControl
 - `ui/` — écrans Compose (configuration, accueil à onglets, série, lecteur/télécommande, bouton de cast)
+
+## Licence
+[GPL-3.0](LICENSE), comme le décodeur audio `media3-ffmpeg-decoder` intégré à l'appli.
