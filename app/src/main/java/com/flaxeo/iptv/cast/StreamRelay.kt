@@ -34,7 +34,13 @@ class StreamRelay(private val http: OkHttpClient) {
         val isHls: Boolean get() = "mpegurl" in mime.lowercase()
     }
 
-    private class Session(val source: Source, val server: ServerSocket, val prefix: String, val rootName: String) {
+    private class Session(
+        val source: Source, val server: ServerSocket, val prefix: String, val rootName: String,
+        val choice: TrackChoice, @Volatile var header: FilmHeader?, val onTracks: (FoundTracks) -> Unit,
+    ) {
+        /** Beginning of the film with the chosen tracks put forward. */
+        val patch: ByteArray? = header?.takeIf { choice != TrackChoice() }?.patched(choice)
+        val patchOffset = header?.offset ?: 0
         private val names = HashMap<String, String>()
         /** Name served under [prefix] -> provider URL. Bounded: a live playlist brings new segments forever. */
         private val urls = object : LinkedHashMap<String, String>() {
@@ -61,15 +67,22 @@ class StreamRelay(private val http: OkHttpClient) {
 
     private var session: Session? = null
 
-    /** Serve [source] instead of any previous one. Returns the URL to give to the TV at [tvHost]. Blocking. */
+    /**
+     * Serve [source] instead of any previous one. Returns the URL to give to the TV at [tvHost]. Blocking.
+     * [onTracks] is called from another thread when the tracks of the stream are known. Choosing among them ([choice])
+     * takes a new start, with the [header] found the first time if it is a film.
+     */
     @Synchronized
-    fun start(source: Source, tvHost: String?): String {
+    fun start(
+        source: Source, tvHost: String?, choice: TrackChoice = TrackChoice(), header: FilmHeader? = null,
+        onTracks: (FoundTracks) -> Unit = {},
+    ): String {
         stop()
         // The address of this phone as seen from the TV's network.
         val local = localAddress(tvHost)
         val server = ServerSocket(0, 16, local)
         // The random path keeps other devices of the network from using the subscription.
-        val s = Session(source, server, "/${UUID.randomUUID()}/", "stream.${extension(source.mime)}")
+        val s = Session(source, server, "/${UUID.randomUUID()}/", "stream.${extension(source.mime)}", choice, header, onTracks)
         session = s
         thread(name = "relay-accept", isDaemon = true) { acceptLoop(s) }
         CastLog.d("relay started on ${local.hostAddress}:${server.localPort} for ${CastLog.redact(source.url)}")
@@ -209,6 +222,14 @@ class StreamRelay(private val http: OkHttpClient) {
 
         val body = resp.body ?: return
         val buffer = ByteArray(64 * 1024)
+        val start = if (resp.code == 206) {
+            resp.header("Content-Range")?.substringAfter("bytes ")?.substringBefore('-')?.trim()?.toLongOrNull()
+        } else 0L
+        val isTs = source.isLive || source.isHls || source.mime in TS_MIMES
+        val ts = if (isTs) TsTrackFilter(s.choice.audio) { tracks ->
+            if (tracks.isNotEmpty()) s.onTracks(FoundTracks(tracks, tracks.first().id, null))
+        } else null
+        val sniffer = if (!isTs && start == 0L && s.header == null) FilmSniffer { s.header = it; s.onTracks(it.found) } else null
         var sent = 0L
         val started = System.nanoTime()
         try {
@@ -216,9 +237,17 @@ class StreamRelay(private val http: OkHttpClient) {
             while (true) {
                 val n = stream.read(buffer)
                 if (n < 0) break
-                out.write(buffer, 0, n)
+                if (ts != null) {
+                    out.write(ts.process(buffer, n))
+                } else {
+                    sniffer?.add(buffer, n)
+                    if (start != null) s.patch?.let { overlay(buffer, n, start + sent, it, s.patchOffset) }
+                    out.write(buffer, 0, n)
+                }
                 sent += n
             }
+            ts?.let { out.write(it.end()) }
+            sniffer?.end()
             out.flush()
         } finally {
             CastLog.d("relay: sent ${sent / 1024} KiB in ${(System.nanoTime() - started) / 1_000_000_000} s")
@@ -272,6 +301,15 @@ class StreamRelay(private val http: OkHttpClient) {
                 line.startsWith("#") -> uriAttribute.replace(line) { "URI=\"${rename(it.groupValues[1])}\"" }
                 else -> rename(line)
             }
+        }
+
+        private val TS_MIMES = setOf("video/mp2t", "video/mpeg")
+
+        /** [buffer] holds [length] bytes found at [position] in a file: replace those covered by [patch]. */
+        fun overlay(buffer: ByteArray, length: Int, position: Long, patch: ByteArray, patchOffset: Int) {
+            val from = maxOf(position, patchOffset.toLong())
+            val to = minOf(position + length, patchOffset.toLong() + patch.size)
+            if (from < to) patch.copyInto(buffer, (from - position).toInt(), (from - patchOffset).toInt(), (to - patchOffset).toInt())
         }
 
         /** DLNA capabilities: OP=01 means the TV may seek with byte ranges. */

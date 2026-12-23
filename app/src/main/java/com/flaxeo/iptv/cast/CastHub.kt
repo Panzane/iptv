@@ -14,6 +14,7 @@ import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaSeekOptions
 import com.google.android.gms.cast.MediaStatus
+import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
@@ -51,7 +52,14 @@ data class RemoteState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val isLive: Boolean = false,
+    val audio: TrackMenu = TrackMenu(),
+    val text: TrackMenu = TrackMenu(),
+    /** The stream has subtitles, but this device has no way to show them. */
+    val textUnsupported: Boolean = false,
 )
+
+/** Tracks of one kind; [selected] is null when there is none, or when it isn't known. */
+data class TrackMenu(val tracks: List<StreamTrack> = emptyList(), val selected: Long? = null)
 
 /**
  * One entry point for both casting technologies:
@@ -101,6 +109,11 @@ class CastHub(private val context: Context, http: OkHttpClient) {
     private var loadJob: Job? = null
     /** Relay address last given to the Chromecast. */
     private var castUrl: String? = null
+    private var currentEntry: Entry? = null
+    /** Incremented for each stream: tells apart the late answers of the previous one. */
+    private var relayGeneration = 0
+    private var relayTracks: FoundTracks? = null
+    private var trackChoice = TrackChoice()
     private var currentDlna: DlnaDevice? = null
     private var reportedIdleError = false
     private var lastLoggedState: String? = null
@@ -284,6 +297,7 @@ class CastHub(private val context: Context, http: OkHttpClient) {
                 isLive = info?.streamType == MediaInfo.STREAM_TYPE_LIVE,
             )
         }
+        updateTracks()
         // Over, stopped from the TV or failed. Statuses of the previous stream may still arrive: check the address.
         val ended = client.playerState == MediaStatus.PLAYER_STATE_IDLE && client.idleReason in listOf(
             MediaStatus.IDLE_REASON_FINISHED, MediaStatus.IDLE_REASON_CANCELED, MediaStatus.IDLE_REASON_ERROR,
@@ -300,14 +314,23 @@ class CastHub(private val context: Context, http: OkHttpClient) {
     // ---------------------------------------------------------------- playback
 
     /** Send [entry] to the connected device, starting at [startMs]. */
-    fun play(entry: Entry, startMs: Long = 0) {
+    fun play(entry: Entry, startMs: Long = 0) = play(entry, startMs, TrackChoice(), null)
+
+    private fun play(entry: Entry, startMs: Long, choice: TrackChoice, known: FoundTracks?) {
         val device = _connected.value ?: run { CastLog.w("play ignored: no device connected"); return }
         val mime = guessMimeType(entry.url, entry.isLive)
         CastLog.d(
             "play: \"${entry.name}\" on ${device.name} (${device.kind}) url=${CastLog.redact(entry.url)} mime=$mime " +
                 "live=${entry.isLive} startMs=$startMs customUserAgent=${entry.userAgent != null} referrer=${entry.referrer != null}"
         )
-        _remote.value = RemoteState(title = entry.name, entryUrl = entry.url, isBuffering = true, isLive = entry.isLive)
+        _remote.value = RemoteState(
+            title = entry.name, entryUrl = entry.url, isBuffering = true, isLive = entry.isLive, positionMs = startMs,
+        )
+        stopRelay()
+        currentEntry = entry
+        trackChoice = choice
+        relayTracks = known
+        updateTracks()
         when (device.kind) {
             DeviceKind.CHROMECAST -> {
                 val client = castClient ?: run { CastLog.w("play ignored: no RemoteMediaClient"); return }
@@ -321,7 +344,6 @@ class CastHub(private val context: Context, http: OkHttpClient) {
                 // The Default Media Receiver can't play raw MPEG-TS: ask Xtream servers for HLS instead.
                 val url = if (entry.isLive) xtreamHlsUrl(entry.url) ?: entry.url else entry.url
                 val castMime = guessMimeType(url, entry.isLive)
-                stopRelay()
                 loadJob = scope.launch {
                     try {
                         val relayed = startRelay(entry, url, castMime, castSession?.castDevice?.inetAddress?.hostAddress)
@@ -338,7 +360,6 @@ class CastHub(private val context: Context, http: OkHttpClient) {
             DeviceKind.DLNA -> {
                 val dev = currentDlna ?: run { CastLog.w("play ignored: no current DLNA device"); return }
                 pollJob?.cancel()
-                stopRelay()
                 loadJob = scope.launch {
                     try {
                         loadOnDlna(dev, entry, mime, if (entry.isLive) 0 else startMs)
@@ -368,11 +389,27 @@ class CastHub(private val context: Context, http: OkHttpClient) {
             userAgent = entry.userAgent ?: PlaylistRepository.USER_AGENT, referrer = entry.referrer,
         )
         RelayService.start(context, entry.name)
-        return withContext(Dispatchers.IO) { relay.start(source, tvHost) }
+        val generation = relayGeneration
+        val choice = trackChoice
+        val header = relayTracks?.header
+        return withContext(Dispatchers.IO) {
+            relay.start(source, tvHost, choice, header) { found ->
+                scope.launch {
+                    if (generation != relayGeneration) return@launch
+                    if (found.tracks != relayTracks?.tracks) {
+                        CastLog.d("tracks: ${found.tracks.joinToString { "${it.kind} ${it.id} ${it.language}" }}")
+                    }
+                    relayTracks = found
+                    updateTracks()
+                }
+            }
+        }
     }
 
     private fun stopRelay() {
         castUrl = null
+        relayGeneration++
+        relayTracks = null
         loadJob?.cancel()
         loadJob = null
         relay.stop()
@@ -412,6 +449,60 @@ class CastHub(private val context: Context, http: OkHttpClient) {
                 reportError("Le Chromecast n'arrive pas à lire ce flux (code ${result.status.statusCode})")
             }
         }
+    }
+
+    // ---------------------------------------------------------------- audio and subtitle tracks
+
+    /** Tracks the Chromecast can switch by itself: only the alternative tracks of HLS streams. */
+    private fun receiverTracks(kind: TrackKind): List<StreamTrack> {
+        if (_connected.value?.kind != DeviceKind.CHROMECAST) return emptyList()
+        val info = castClient?.mediaInfo ?: return emptyList()
+        if (castUrl != null && info.contentUrl != castUrl) return emptyList() // still the previous stream
+        val type = if (kind == TrackKind.AUDIO) MediaTrack.TYPE_AUDIO else MediaTrack.TYPE_TEXT
+        return info.mediaTracks.orEmpty().filter { it.type == type }.map { StreamTrack(it.id, kind, it.language, it.name) }
+    }
+
+    private fun receiverHandles(kind: TrackKind) = receiverTracks(kind).size >= if (kind == TrackKind.AUDIO) 2 else 1
+
+    private fun updateTracks() {
+        val active = castClient?.mediaStatus?.activeTrackIds?.toList().orEmpty()
+        val found = relayTracks
+        fun menu(kind: TrackKind): TrackMenu {
+            if (receiverHandles(kind)) {
+                val tracks = receiverTracks(kind)
+                return TrackMenu(tracks, tracks.firstOrNull { it.id in active }?.id)
+            }
+            val selected = if (kind == TrackKind.AUDIO) trackChoice.audio ?: found?.defaultAudio else trackChoice.text ?: found?.defaultText
+            return TrackMenu(found?.tracks.orEmpty().filter { it.kind == kind }, selected.takeIf { it != TrackChoice.NO_TEXT })
+        }
+        val text = menu(TrackKind.TEXT)
+        // The Chromecast ignores the subtitles inside MKV and MP4 files.
+        val unsupported = text.tracks.isNotEmpty() && _connected.value?.kind == DeviceKind.CHROMECAST && !receiverHandles(TrackKind.TEXT)
+        _remote.update {
+            it.copy(audio = menu(TrackKind.AUDIO), text = if (unsupported) TrackMenu() else text, textUnsupported = unsupported)
+        }
+    }
+
+    /** Play another audio or subtitle track; a null [id] switches the subtitles off. */
+    fun selectTrack(kind: TrackKind, id: Long?) {
+        CastLog.d("select track: $kind $id byReceiver=${receiverHandles(kind)}")
+        if (receiverHandles(kind)) {
+            val client = castClient ?: return
+            val sameKind = receiverTracks(kind).map { it.id }
+            val others = client.mediaStatus?.activeTrackIds?.filter { it !in sameKind }.orEmpty()
+            client.setActiveMediaTracks((others + listOfNotNull(id)).toLongArray()).setResultCallback { result ->
+                if (!result.status.isSuccess) reportError("Le Chromecast a refusé de changer de piste (code ${result.status.statusCode})")
+            }
+            return
+        }
+        // Otherwise the relay changes the stream itself, which the TV only notices by opening it again.
+        val entry = currentEntry ?: return
+        val known = relayTracks ?: return
+        val choice = when (kind) {
+            TrackKind.AUDIO -> trackChoice.copy(audio = id)
+            TrackKind.TEXT -> trackChoice.copy(text = id ?: TrackChoice.NO_TEXT)
+        }
+        play(entry, if (entry.isLive) 0 else _remote.value.positionMs, choice, known)
     }
 
     fun togglePause() {

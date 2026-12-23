@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -369,6 +370,8 @@ private fun RemoteControl(
     onPrevious: () -> Unit, onNext: () -> Unit, onBack: () -> Unit, onReplay: () -> Unit,
 ) {
     val hub = LocalContext.current.app.castHub
+    var choosingTracks by remember { mutableStateOf(false) }
+    if (choosingTracks) TracksDialog(remote, onSelect = hub::selectTrack, onDismiss = { choosingTracks = false })
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
@@ -435,6 +438,9 @@ private fun RemoteControl(
                 IconButton(onClick = hub::volumeDown) { Icon(Icons.AutoMirrored.Filled.VolumeDown, "Volume -") }
                 IconButton(onClick = hub::stopMedia) { Icon(Icons.Default.Stop, "Arrêter") }
                 IconButton(onClick = hub::volumeUp) { Icon(Icons.AutoMirrored.Filled.VolumeUp, "Volume +") }
+                IconButton(onClick = { choosingTracks = true }, enabled = remote.entryUrl == entry.url) {
+                    Icon(Icons.Default.Subtitles, "Langue et sous-titres")
+                }
             }
         }
         OutlinedButton(
