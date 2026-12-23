@@ -102,6 +102,7 @@ import com.flaxeo.iptv.cast.RemoteState
 import com.flaxeo.iptv.data.ContentType
 import com.flaxeo.iptv.data.Entry
 import com.flaxeo.iptv.data.PlaylistRepository
+import kotlinx.coroutines.delay
 
 fun formatDuration(ms: Long): String {
     val s = ms / 1000
@@ -291,6 +292,8 @@ private val ARROWS_AND_OK = setOf(
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
 )
+private val LEFT_AND_RIGHT = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+private const val CHANNEL_NAME_MS = 3_000L
 private val MEDIA_KEYS = setOf(
     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
     KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
@@ -322,18 +325,36 @@ private fun LocalPlayer(
     hasPrevious: Boolean, hasNext: Boolean,
     onPrevious: () -> Unit, onNext: () -> Unit, onRetry: () -> Unit, onBack: () -> Unit,
 ) {
-    var controlsVisible by remember { mutableStateOf(true) }
+    // A channel watched with a remote: up and down change the channel, and the controls only come with OK
+    val input = LocalInputModeManager.current
+    val zapping = remember { entry.isLive && input.inputMode == InputMode.Keyboard }
+    var controlsVisible by remember { mutableStateOf(!zapping) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     val currentError by rememberUpdatedState(error)
+    val isLive by rememberUpdatedState(entry.isLive)
+    val goToPrevious by rememberUpdatedState(onPrevious)
+    val goToNext by rememberUpdatedState(onNext)
     val activity = LocalContext.current.findActivity() as? MainActivity
     // Once its controls are hidden the video no longer has the selection: get the remote's keys from the activity
     DisposableEffect(activity, playerView) {
         val view = playerView
         activity?.onKey = { event ->
+            val zap = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> goToPrevious
+                KeyEvent.KEYCODE_DPAD_DOWN -> goToNext
+                else -> null
+            }
             when {
-                view == null || currentError != null -> false
+                view == null -> false
+                // Also when a channel doesn't work, to move on to another one
+                isLive && zap != null && !view.isControllerFullyVisible -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) zap()
+                    true
+                }
+                currentError != null -> false
                 event.keyCode in MEDIA_KEYS -> view.dispatchMediaKeyEvent(event)
                 event.keyCode !in ARROWS_AND_OK || view.isControllerFullyVisible -> false
+                isLive && event.keyCode in LEFT_AND_RIGHT -> true
                 else -> {
                     if (event.action == KeyEvent.ACTION_DOWN) {
                         view.requestFocus()
@@ -367,6 +388,8 @@ private fun LocalPlayer(
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
+                    controllerAutoShow = !zapping
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     this.player = player
                     playerView = this
                     defaultFocusHighlightEnabled = false // a grey veil over the video
@@ -406,6 +429,24 @@ private fun LocalPlayer(
                 CastButton(tint = Color.White)
             }
         }
+        if (zapping) {
+            var nameVisible by remember { mutableStateOf(true) }
+            LaunchedEffect(entry.id) {
+                nameVisible = true
+                delay(CHANNEL_NAME_MS)
+                nameVisible = false
+            }
+            if (nameVisible && !controlsVisible && error == null) {
+                Column(
+                    Modifier.align(Alignment.BottomStart).padding(48.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                ) {
+                    Text(entry.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.headlineSmall)
+                    Text(entry.group, color = Color.White.copy(alpha = 0.7f), maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         if (error != null) {
             Column(
                 Modifier.align(Alignment.Center).padding(32.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
@@ -415,7 +456,6 @@ private fun LocalPlayer(
                 Text(error, color = Color.White, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
                 val retry = remember { FocusRequester() }
-                val input = LocalInputModeManager.current
                 LaunchedEffect(Unit) {
                     // Not when the error comes while leaving the player
                     val shown = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
