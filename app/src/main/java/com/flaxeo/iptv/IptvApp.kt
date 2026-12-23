@@ -4,7 +4,12 @@ import android.app.Application
 import android.content.Context
 import com.flaxeo.iptv.cast.CastHub
 import com.flaxeo.iptv.cast.CastLog
+import com.flaxeo.iptv.cast.CastProgress
 import com.flaxeo.iptv.data.PlaylistRepository
+import com.flaxeo.iptv.data.TitleRepository
+import com.flaxeo.iptv.data.isFinished
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -23,9 +28,17 @@ class IptvApp : Application() {
             .build()
     }
     val repository: PlaylistRepository by lazy { PlaylistRepository(this, http) }
+    val titles: TitleRepository by lazy { TitleRepository(this, http, repository) }
 
     /** Must first be touched on the main thread (Cast SDK + MediaRouter requirement). */
-    val castHub: CastHub by lazy { CastHub(this, http) }
+    val castHub: CastHub by lazy {
+        CastHub(this, http).also { hub ->
+            val progress = CastProgress(::isFinished) { url, position, duration ->
+                repository.library.entryByUrl(url)?.let { repository.saveProgress(it, position, duration) }
+            }
+            MainScope().launch { hub.remote.collect(progress::update) }
+        }
+    }
 }
 
 val Context.app: IptvApp get() = applicationContext as IptvApp

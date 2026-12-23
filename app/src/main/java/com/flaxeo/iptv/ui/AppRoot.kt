@@ -23,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.flaxeo.iptv.app
+import com.flaxeo.iptv.data.ContentType
 import com.flaxeo.iptv.data.LibraryState
 import kotlinx.coroutines.flow.merge
 
@@ -30,8 +31,10 @@ object Routes {
     const val HOME = "home"
     const val SETUP = "setup"
     const val SERIES = "series/{name}"
+    const val MOVIE = "movie/{id}"
     const val PLAYER = "player/{id}"
     fun series(name: String) = "series/${Uri.encode(name)}"
+    fun movie(id: Int) = "movie/$id"
     fun player(id: Int) = "player/$id"
 }
 
@@ -57,7 +60,9 @@ fun AppRoot() {
                     when {
                         showSetup -> SetupScreen(onDone = {})
                         else -> HomeScreen(
-                            onOpenEntry = { nav.navigate(Routes.player(it.id)) },
+                            onOpenEntry = {
+                                nav.navigate(if (it.type == ContentType.MOVIE) Routes.movie(it.id) else Routes.player(it.id))
+                            },
                             onOpenSeries = { nav.navigate(Routes.series(it.name)) },
                             onOpenSettings = { nav.navigate(Routes.SETUP) },
                             onOpenRemote = { url ->
@@ -77,6 +82,18 @@ fun AppRoot() {
                         name = back.arguments?.getString("name").orEmpty(),
                         onBack = { nav.popBackStack() },
                         onPlay = { nav.navigate(Routes.player(it.id)) },
+                        onOpenSeries = { nav.navigate(Routes.series(it.name)) },
+                    )
+                }
+                composable(
+                    Routes.MOVIE,
+                    arguments = listOf(navArgument("id") { type = NavType.IntType }),
+                ) { back ->
+                    MovieScreen(
+                        entryId = back.arguments?.getInt("id") ?: 0,
+                        onBack = { nav.popBackStack() },
+                        onPlay = { nav.navigate(Routes.player(it.id)) },
+                        onOpenMovie = { nav.navigate(Routes.movie(it.id)) },
                     )
                 }
                 composable(

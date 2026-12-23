@@ -14,6 +14,10 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "0.2.0"
+
+        // Also kept outside the repo. Without it, the app asks for a key in its settings.
+        val tmdbKey = providers.gradleProperty("IPTVPLAYER_TMDB_KEY").getOrElse("")
+        buildConfigField("String", "TMDB_KEY", "\"$tmdbKey\"")
     }
 
     // Release signing credentials live outside the repo, in ~/.gradle/gradle.properties
@@ -46,6 +50,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isReturnDefaultValues = true // android.util.Log in unit tests
@@ -80,4 +85,5 @@ dependencies {
     implementation(libs.androidx.mediarouter)
 
     testImplementation(libs.junit)
+    testImplementation(libs.org.json) // android.jar only has stubs of it
 }

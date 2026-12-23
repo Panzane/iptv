@@ -161,7 +161,7 @@ fun PlayerScreen(entryId: Int, onBack: () -> Unit) {
         val url = loadedUrl ?: return
         val played = library.entryByUrl(url) ?: return
         if (!played.isLive && player.duration != C.TIME_UNSET) {
-            repo.saveResumePosition(url, player.currentPosition, player.duration)
+            repo.saveProgress(played, player.currentPosition, player.duration)
         }
     }
 
@@ -192,9 +192,10 @@ fun PlayerScreen(entryId: Int, onBack: () -> Unit) {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) error = null
                 val upNext = nextEntry
-                if (state == Player.STATE_ENDED && currentEntry.type == ContentType.SERIES && upNext != null) {
-                    repo.saveResumePosition(currentEntry.url, 0, 0)
-                    currentId = upNext.id
+                if (state == Player.STATE_ENDED && currentEntry.type == ContentType.SERIES) {
+                    // A known duration tells a stream that was cut from one that is over: see saveProgress
+                    if (player.duration == C.TIME_UNSET) repo.setWatched(listOf(currentEntry), true) else saveProgress()
+                    if (upNext != null) currentId = upNext.id
                 }
             }
         }
@@ -251,13 +252,6 @@ fun PlayerScreen(entryId: Int, onBack: () -> Unit) {
         player.playWhenReady = true
         loadedUrl = entry.url
         if (start > 0) Toast.makeText(context, "Reprise à ${formatDuration(start)}", Toast.LENGTH_SHORT).show()
-    }
-
-    // Remember the TV position so that a disconnection resumes at the right place on the phone.
-    LaunchedEffect(remote.positionMs) {
-        if (isCasting && remote.entryUrl == entry.url && !entry.isLive && remote.durationMs > 0) {
-            repo.saveResumePosition(entry.url, remote.positionMs, remote.durationMs)
-        }
     }
 
     FullscreenEffect(enabled = !isCasting)

@@ -1,9 +1,7 @@
 package com.flaxeo.iptv.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,129 +10,176 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab as TabButton
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.flaxeo.iptv.app
 import com.flaxeo.iptv.data.Entry
+import com.flaxeo.iptv.data.Series
+import com.flaxeo.iptv.data.nextEpisode
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A show's page: like a movie's, with its episodes and similar shows of the playlist in two tabs. */
 @Composable
-fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit) {
-    val repo = LocalContext.current.app.repository
+fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOpenSeries: (Series) -> Unit) {
+    val app = LocalContext.current.app
+    val repo = app.repository
     val favs by repo.favorites.collectAsState()
+    val watched by repo.watched.collectAsState()
     val series = repo.library.series(name)
+    val info = rememberTitleInfo(series?.let(app.titles::query))
+    val titles by app.titles.titles.collectAsState()
+    val similar by produceState(emptyList<Series>(), info, titles) { value = info?.let { app.titles.similarSeries(it) }.orEmpty() }
+    val list = rememberLazyListState()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
-                actions = {
-                    if (series != null) {
-                        val fav = seriesKey(series) in favs
-                        IconButton(onClick = { repo.toggleFavorite(seriesKey(series)) }) {
-                            Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, "Favori",
-                                tint = if (fav) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                    CastButton()
-                },
-            )
-        },
+    TitlePage(
+        series?.let(::seriesKey),
+        { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset },
+        onBack,
     ) { padding ->
         if (series == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { Text("Série introuvable") }
-            return@Scaffold
+            return@TitlePage
         }
+        val next = series.nextEpisode(watched, repo::resumePosition)
         val seasons = series.seasons.keys.toList()
-        var season by rememberSaveable(name) { mutableIntStateOf(seasons.first()) }
+        var season by rememberSaveable(name) { mutableIntStateOf(next.season ?: 1) }
+        var showSimilar by rememberSaveable(name) { mutableStateOf(false) }
         val episodes = series.seasons[season].orEmpty()
 
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 24.dp)) {
             item {
-                Row(Modifier.padding(16.dp)) {
-                    Box(
-                        Modifier.width(110.dp).height(165.dp).clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.VideoLibrary, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (series.poster != null) {
-                            AsyncImage(series.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        }
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(series.name, style = MaterialTheme.typography.titleLarge)
-                        Text(series.group, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${seasons.size} saison(s) · ${series.episodes.size} épisodes", style = MaterialTheme.typography.bodyMedium)
+                val resume = repo.resumePosition(next.url)
+                val episode = next.episode?.let { "S%02d E%02d".format(next.season ?: 1, it) }
+                TitleHeader(
+                    name = app.titles.query(series).names.first(), info = info, playlistImage = series.poster,
+                    placeholder = Icons.Default.VideoLibrary,
+                    // Tells the language and quality, and shows a wrong match
+                    details = "${series.name} · ${series.group}\n${seasons.size} saison${if (seasons.size > 1) "s" else ""} · " +
+                        "${series.episodes.size} épisode${if (series.episodes.size > 1) "s" else ""}" +
+                        series.episodes.count { it.url in watched }.let { if (it > 0) " · $it vu${if (it > 1) "s" else ""}" else "" },
+                    playLabel = listOfNotNull(
+                        if (resume > 0) "Reprendre" else "Regarder", episode, if (resume > 0) "à ${formatDuration(resume)}" else null,
+                    ).joinToString(" "),
+                    onPlay = { onPlay(next) },
+                )
+            }
+            if (similar.isNotEmpty()) {
+                item {
+                    TabRow(if (showSimilar) 1 else 0, Modifier.padding(top = 12.dp, bottom = 8.dp)) {
+                        TabButton(!showSimilar, onClick = { showSimilar = false }, text = { Text("Épisodes") })
+                        TabButton(showSimilar, onClick = { showSimilar = true }, text = { Text("Séries similaires") })
                     }
                 }
             }
+            if (showSimilar && similar.isNotEmpty()) {
+                items(similar.chunked(3), key = { row -> "similar:" + row.first().name }) { row ->
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { s ->
+                            val i = titles[app.titles.query(s).key]
+                            Box(Modifier.weight(1f)) {
+                                PosterCard(i?.title ?: s.name, posters(i, s.poster), seriesKey(s) in favs, rating = i?.rating,
+                                    onClick = { onOpenSeries(s) }, onLongClick = { repo.toggleFavorite(seriesKey(s)) })
+                            }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                return@LazyColumn
+            }
             if (seasons.size > 1) {
                 item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        state = rememberLazyListState(seasons.indexOf(season).coerceAtLeast(0)),
+                    ) {
                         items(seasons) { s ->
-                            FilterChip(selected = s == season, onClick = { season = s }, label = { Text("Saison $s") })
+                            val seen = series.seasons.getValue(s).all { it.url in watched }
+                            FilterChip(selected = s == season, onClick = { season = s }, label = { Text("Saison $s") },
+                                trailingIcon = if (seen) ({ Icon(Icons.Default.Check, "Vue", Modifier.size(18.dp)) }) else null)
                         }
                     }
                 }
             }
             items(episodes, key = { it.id }) { ep ->
-                val resume = repo.resumePosition(ep.url)
-                Row(
-                    Modifier.fillMaxWidth().clickable { onPlay(ep) }.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Default.PlayCircle, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            ep.episode?.let { "Épisode $it" } ?: ep.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        if (ep.episode != null) {
-                            Text(ep.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (resume > 0) {
-                            Text("Reprendre à ${formatDuration(resume)}", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
+                EpisodeRow(
+                    ep, watched = ep.url in watched, resume = repo.resumePosition(ep.url),
+                    onPlay = { onPlay(ep) },
+                    onSetWatched = { repo.setWatched(listOf(ep), it) },
+                    onWatchedUpToHere = { repo.setWatched(series.episodes.takeWhile { it.id != ep.id } + ep, true) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EpisodeRow(
+    ep: Entry, watched: Boolean, resume: Long, onPlay: () -> Unit, onSetWatched: (Boolean) -> Unit, onWatchedUpToHere: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val dimmed = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onClick = onPlay, onLongClick = { menuOpen = true })
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (watched) Icons.Default.CheckCircle else Icons.Default.PlayCircle, if (watched) "Vu" else null,
+            tint = if (watched) dimmed else MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(ep.episode?.let { "Épisode $it" } ?: ep.name, style = MaterialTheme.typography.bodyLarge,
+                color = if (watched) dimmed else MaterialTheme.colorScheme.onSurface)
+            if (ep.episode != null) {
+                Text(ep.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = dimmed)
+            }
+            if (resume > 0) {
+                Text("Reprendre à ${formatDuration(resume)}", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Box {
+            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Options de l'épisode", tint = dimmed) }
+            DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (watched) "Marquer comme non vu" else "Marquer comme vu") },
+                    onClick = { menuOpen = false; onSetWatched(!watched) },
+                )
+                DropdownMenuItem(text = { Text("Tout marquer comme vu jusqu'ici") }, onClick = { menuOpen = false; onWatchedUpToHere() })
             }
         }
     }

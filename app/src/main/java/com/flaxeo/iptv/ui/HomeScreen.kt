@@ -20,9 +20,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Movie
@@ -33,6 +36,8 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -46,8 +51,10 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -63,16 +70,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.flaxeo.iptv.app
+import com.flaxeo.iptv.data.ContentType
 import com.flaxeo.iptv.data.Entry
 import com.flaxeo.iptv.data.Library
 import com.flaxeo.iptv.data.LibraryState
+import com.flaxeo.iptv.data.Rating
 import com.flaxeo.iptv.data.Series
+import com.flaxeo.iptv.data.SortOrder
+import com.flaxeo.iptv.data.TitleQuery
+import com.flaxeo.iptv.data.normalize
+import com.flaxeo.iptv.data.sortedByOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.text.Normalizer
 
 enum class Tab(val label: String, val icon: ImageVector) {
     LIVE("TV", Icons.Default.Tv),
@@ -166,9 +177,6 @@ fun HomeScreen(
 
 // ---------------------------------------------------------------- filtering
 
-private val diacritics = Regex("\\p{Mn}+")
-fun normalize(s: String): String = diacritics.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase()
-
 /** Filters off the main thread; keeps showing the previous result while recomputing. */
 @Composable
 fun <T> rememberFiltered(
@@ -182,6 +190,74 @@ fun <T> rememberFiltered(
         }
     }
     return result
+}
+
+/** The genres and sort order chosen in the Films or Séries tab. */
+private class Browsing(val sort: SortOrder, val genre: String?) {
+    val needsInfo get() = genre != null || sort.needsInfo
+}
+
+/** Sorts off the main thread, again whenever more titles have been looked up. */
+@Composable
+private fun <T> rememberBrowsed(
+    type: ContentType, source: List<T>?, browsing: Browsing, name: (T) -> String, query: (T) -> TitleQuery,
+): List<T>? {
+    val titleRepo = LocalContext.current.app.titles
+    val titles by titleRepo.titles.collectAsState()
+    val popularity = titleRepo.popularity.collectAsState().value[type].orEmpty()
+    val sort = browsing.sort
+    val genre = browsing.genre
+    val result by produceState<List<T>?>(null, source, sort, genre, if (browsing.needsInfo) titles else null, popularity) {
+        value = withContext(Dispatchers.Default) {
+            fun info(item: T) = titles[query(item).key]
+            source?.filter { genre == null || genre in info(it)?.genres.orEmpty() }?.sortedByOrder(sort, name, query, ::info, popularity)
+        }
+    }
+    return result
+}
+
+/** Sort menu and genres; the genres and the orders based on ratings only appear once there is something to show. */
+@Composable
+private fun BrowseBar(type: ContentType, browsing: Browsing, onChange: (Browsing) -> Unit) {
+    val titleRepo = LocalContext.current.app.titles
+    val titles by titleRepo.titles.collectAsState()
+    val enabled = titleRepo.apiKey.collectAsState().value != null
+    val genres = remember(titles, type) {
+        titles.values.filter { it.key.startsWith(type.name) }.flatMap { it.genres }.distinct().sorted()
+    }
+    val default = if (enabled) SortOrder.POPULAR else SortOrder.PLAYLIST
+    var menuOpen by remember { mutableStateOf(false) }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Box {
+                FilterChip(
+                    selected = browsing.sort != default,
+                    onClick = { menuOpen = true },
+                    label = { Text(if (browsing.sort == SortOrder.PLAYLIST) "Trier" else browsing.sort.label) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null, Modifier.size(18.dp)) },
+                )
+                DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                    SortOrder.entries.filter { enabled || !it.needsKey }.forEach { o ->
+                        DropdownMenuItem(
+                            text = { Text(o.label) },
+                            onClick = { menuOpen = false; onChange(Browsing(o, browsing.genre)) },
+                            trailingIcon = { if (o == browsing.sort) Icon(Icons.Default.Check, null) },
+                        )
+                    }
+                }
+            }
+        }
+        if (enabled) items(genres) { g ->
+            FilterChip(
+                selected = browsing.genre == g,
+                onClick = { onChange(Browsing(browsing.sort, if (browsing.genre == g) null else g)) },
+                label = { Text(g) },
+            )
+        }
+    }
 }
 
 @Composable
@@ -232,17 +308,28 @@ private fun MoviesTab(lib: Library, query: String, onOpen: (Entry) -> Unit) {
     val repo = LocalContext.current.app.repository
     val favs by repo.favorites.collectAsState()
     var group by rememberSaveable { mutableStateOf<String?>(null) }
-    val items = rememberFiltered(lib.movies, query, group, Entry::name, Entry::group)
+    val titleRepo = LocalContext.current.app.titles
+    val titles by titleRepo.titles.collectAsState()
+    var sort by rememberSaveable { mutableStateOf(SortOrder.POPULAR) }
+    var genre by rememberSaveable { mutableStateOf<String?>(null) }
+    // Without a key (or once it is removed), there is nothing to rank or filter on
+    val enabled = titleRepo.apiKey.collectAsState().value != null
+    val browsing = Browsing(if (enabled || !sort.needsKey) sort else SortOrder.PLAYLIST, genre.takeIf { enabled })
+    val filtered = rememberFiltered(lib.movies, query, group, Entry::name, Entry::group)
+    val items = rememberBrowsed(ContentType.MOVIE, filtered, browsing, Entry::name, titleRepo::query)
     Column {
         GroupChips(lib.movieGroups, group) { group = it }
+        BrowseBar(ContentType.MOVIE, browsing) { sort = it.sort; genre = it.genre }
         when {
             items == null -> Unit
             items.isEmpty() -> EmptyState(if (lib.movies.isEmpty()) "Aucun film dans cette playlist" else "Aucun résultat")
-            else -> PosterGrid {
+            else -> key(browsing.sort, browsing.genre) { PosterGrid(items) {
                 items(items, key = { it.id }) { e ->
-                    PosterCard(e.name, e.logo, e.url in favs, onClick = { onOpen(e) }, onLongClick = { repo.toggleFavorite(e.url) })
+                    val info = titles[titleRepo.query(e).key]
+                    PosterCard(e.name, posters(info, e.logo), e.url in favs, rating = info?.rating,
+                        onClick = { onOpen(e) }, onLongClick = { repo.toggleFavorite(e.url) })
                 }
-            }
+            } }
         }
     }
 }
@@ -252,21 +339,31 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
     val repo = LocalContext.current.app.repository
     val favs by repo.favorites.collectAsState()
     var group by rememberSaveable { mutableStateOf<String?>(null) }
-    val items = rememberFiltered(lib.series, query, group, Series::name, Series::group)
+    val titleRepo = LocalContext.current.app.titles
+    val titles by titleRepo.titles.collectAsState()
+    var sort by rememberSaveable { mutableStateOf(SortOrder.POPULAR) }
+    var genre by rememberSaveable { mutableStateOf<String?>(null) }
+    // Without a key (or once it is removed), there is nothing to rank or filter on
+    val enabled = titleRepo.apiKey.collectAsState().value != null
+    val browsing = Browsing(if (enabled || !sort.needsKey) sort else SortOrder.PLAYLIST, genre.takeIf { enabled })
+    val filtered = rememberFiltered(lib.series, query, group, Series::name, Series::group)
+    val items = rememberBrowsed(ContentType.SERIES, filtered, browsing, Series::name, titleRepo::query)
     Column {
         GroupChips(lib.seriesGroups, group) { group = it }
+        BrowseBar(ContentType.SERIES, browsing) { sort = it.sort; genre = it.genre }
         when {
             items == null -> Unit
             items.isEmpty() -> EmptyState(if (lib.series.isEmpty()) "Aucune série dans cette playlist" else "Aucun résultat")
-            else -> PosterGrid {
+            else -> key(browsing.sort, browsing.genre) { PosterGrid(items) {
                 items(items, key = { it.name }) { s ->
+                    val info = titles[titleRepo.query(s).key]
                     PosterCard(
-                        s.name, s.poster, seriesKey(s) in favs,
+                        s.name, posters(info, s.poster), seriesKey(s) in favs, rating = info?.rating,
                         subtitle = "${s.seasons.size} saison${if (s.seasons.size > 1) "s" else ""}",
                         onClick = { onOpen(s) }, onLongClick = { repo.toggleFavorite(seriesKey(s)) },
                     )
                 }
-            }
+            } }
         }
     }
 }
@@ -275,6 +372,8 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
 private fun FavoritesTab(lib: Library, query: String, onOpenEntry: (Entry) -> Unit, onOpenSeries: (Series) -> Unit) {
     val repo = LocalContext.current.app.repository
     val favs by repo.favorites.collectAsState()
+    val titleRepo = LocalContext.current.app.titles
+    val titles by titleRepo.titles.collectAsState()
     val favEntries = remember(lib, favs) { lib.entries.filter { it.url in favs } }
     val favSeries = remember(lib, favs) { lib.series.filter { seriesKey(it) in favs } }
     val entries = rememberFiltered(favEntries, query, null, Entry::name, Entry::group)
@@ -286,12 +385,14 @@ private fun FavoritesTab(lib: Library, query: String, onOpenEntry: (Entry) -> Un
     }
     LazyColumn(Modifier.fillMaxSize()) {
         items(entries, key = { "e${it.id}" }) { e ->
-            EntryRow(e, true, onClick = { onOpenEntry(e) }, onToggleFav = { repo.toggleFavorite(e.url) })
+            EntryRow(e, true, onClick = { onOpenEntry(e) }, onToggleFav = { repo.toggleFavorite(e.url) },
+                images = posters(if (e.type == ContentType.MOVIE) titles[titleRepo.query(e).key] else null, e.logo))
         }
         items(series, key = { "s${it.name}" }) { s ->
             EntryRow(
-                Entry(-1, s.name, "", s.poster, "Série · ${s.episodes.size} épisodes", com.flaxeo.iptv.data.ContentType.SERIES),
+                Entry(-1, s.name, "", s.poster, "Série · ${s.episodes.size} épisodes", ContentType.SERIES),
                 true, onClick = { onOpenSeries(s) }, onToggleFav = { repo.toggleFavorite(seriesKey(s)) },
+                images = posters(titles[titleRepo.query(s).key], s.poster),
             )
         }
     }
@@ -301,7 +402,9 @@ private fun FavoritesTab(lib: Library, query: String, onOpenEntry: (Entry) -> Un
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun EntryRow(e: Entry, favorite: Boolean, onClick: () -> Unit, onToggleFav: () -> Unit) {
+fun EntryRow(
+    e: Entry, favorite: Boolean, onClick: () -> Unit, onToggleFav: () -> Unit, images: List<String> = listOfNotNull(e.logo),
+) {
     Row(
         Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onToggleFav)
             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -312,12 +415,9 @@ fun EntryRow(e: Entry, favorite: Boolean, onClick: () -> Unit, onToggleFav: () -
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            var logoOk by remember(e.logo) { mutableStateOf(false) }
+            var logoOk by remember(images) { mutableStateOf(false) }
             if (!logoOk) Text(e.name.take(3), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            if (e.logo != null) {
-                AsyncImage(e.logo, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit,
-                    onSuccess = { logoOk = true })
-            }
+            FirstImage(images, Modifier.fillMaxSize().padding(4.dp), ContentScale.Fit, onSuccess = { logoOk = true })
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -336,8 +436,15 @@ fun EntryRow(e: Entry, favorite: Boolean, onClick: () -> Unit, onToggleFav: () -
 }
 
 @Composable
-private fun PosterGrid(content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
+private fun PosterGrid(shown: List<*>, content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
+    val state = rememberLazyGridState()
+    // The grid follows its first item when the order changes. At the top, show the new first ones instead.
+    DisposableEffect(shown) {
+        if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
+        onDispose {}
+    }
     LazyVerticalGrid(
+        state = state,
         columns = GridCells.Adaptive(110.dp),
         contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -350,7 +457,7 @@ private fun PosterGrid(content: androidx.compose.foundation.lazy.grid.LazyGridSc
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
-    title: String, image: String?, favorite: Boolean, subtitle: String? = null,
+    title: String, images: List<String>, favorite: Boolean, subtitle: String? = null, rating: Rating? = null,
     onClick: () -> Unit, onLongClick: () -> Unit,
 ) {
     Column(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
@@ -359,14 +466,13 @@ fun PosterCard(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            var imageOk by remember(image) { mutableStateOf(false) }
+            var imageOk by remember(images) { mutableStateOf(false) }
             if (!imageOk) {
                 Text(title, Modifier.padding(8.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
                     maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
-            if (image != null) {
-                AsyncImage(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { imageOk = true })
-            }
+            FirstImage(images, Modifier.fillMaxSize(), ContentScale.Crop, onSuccess = { imageOk = true })
+            if (rating != null) RatingBadge(rating, Modifier.align(Alignment.BottomStart).padding(4.dp))
             if (favorite) {
                 Icon(Icons.Default.Star, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp),
                     tint = MaterialTheme.colorScheme.secondary)

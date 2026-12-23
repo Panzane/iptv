@@ -38,6 +38,7 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
 
     private val prefs = context.getSharedPreferences("iptv", Context.MODE_PRIVATE)
     private val resumePrefs = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
+    private val watchedPrefs = context.getSharedPreferences("watched", Context.MODE_PRIVATE)
     private val cacheFile = File(context.filesDir, "playlist.m3u")
 
     private val _state = MutableStateFlow<LibraryState>(
@@ -51,6 +52,10 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
 
     private val _favorites = MutableStateFlow(prefs.getStringSet(KEY_FAVS, emptySet())!!.toSet())
     val favorites: StateFlow<Set<String>> = _favorites.asStateFlow()
+
+    private val _watched = MutableStateFlow(watchedPrefs.all.keys.toSet())
+    /** URLs of the episodes watched to the end. */
+    val watched: StateFlow<Set<String>> = _watched.asStateFlow()
 
     val hasCachedPlaylist: Boolean get() = cacheFile.exists()
 
@@ -191,10 +196,21 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
 
     fun resumePosition(url: String): Long = resumePrefs.getLong(url, 0L)
 
-    fun saveResumePosition(url: String, positionMs: Long, durationMs: Long) {
-        val nearEnd = durationMs > 0 && positionMs > durationMs - 60_000
-        if (positionMs < 10_000 || nearEnd) resumePrefs.edit().remove(url).apply()
-        else resumePrefs.edit().putLong(url, positionMs).apply()
+    /** Remembers where [entry] was stopped or, for an episode played to the end, that it was watched. */
+    fun saveProgress(entry: Entry, positionMs: Long, durationMs: Long) {
+        val finished = isFinished(positionMs, durationMs)
+        if (positionMs < 10_000 || finished) resumePrefs.edit().remove(entry.url).apply()
+        else resumePrefs.edit().putLong(entry.url, positionMs).apply()
+        if (finished && entry.type == ContentType.SERIES && entry.url !in _watched.value) setWatched(listOf(entry), true)
+    }
+
+    // --- Watched episodes (by URL, like favourites) ---
+
+    fun setWatched(episodes: List<Entry>, watched: Boolean) {
+        val urls = episodes.map { it.url }
+        resumePrefs.edit().apply { urls.forEach(::remove) }.apply()
+        watchedPrefs.edit().apply { urls.forEach { if (watched) putBoolean(it, true) else remove(it) } }.apply()
+        _watched.update { if (watched) it + urls else it - urls.toSet() }
     }
 
     companion object {

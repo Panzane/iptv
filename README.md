@@ -8,7 +8,11 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
   - Xtream (`/movie/…`, `/series/…`), `group-title` (VOD, Films, Séries…), motif `S01E02` / `1x02`, extension (`.mp4`, `.mkv`…).
   - Les épisodes sont regroupés par série puis par saison.
 - Filtre par catégorie (`group-title`), recherche (sans accents), favoris (étoile, ou appui long sur une affiche).
+- **Notes et descriptions** (facultatif) : note IMDb, description en français, genre, année et durée des films et séries ;
+  tri par popularité du moment (par défaut), note, année ou nom, filtre par genre. Il faut une clé TMDB gratuite, à saisir dans les réglages (roue dentée).
 - **Lecteur** Media3/ExoPlayer : HLS, MPEG-TS, MP4, MKV ; plein écran paysage ; zapping chaîne précédente/suivante dans la catégorie ; épisode suivant automatique ; reprise des films/épisodes là où on s'était arrêté ; choix des pistes audio/sous-titres ; son MP2/AC3 décodé par FFmpeg si le téléphone ne sait pas le faire (bibliothèque `media3-ffmpeg-decoder` de Jellyfin, licence GPL-3.0).
+- **Suivi des séries** : épisodes vus cochés tout seuls au générique, sur le téléphone comme sur la TV, et reprise au bon épisode ;
+  le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
 - **Cast** (bouton en haut de chaque écran) :
   - **Google Cast** : Chromecast, Google TV, Android TV, TV avec Chromecast intégré (Default Media Receiver, rien à enregistrer chez Google).
   - **DLNA/UPnP** : la plupart des TV Samsung, LG, Sony, Philips… (découverte SSDP, contrôle AVTransport).
@@ -35,15 +39,35 @@ Installer sur le téléphone : `adb install -r app/build/outputs/apk/debug/iptv-
   en DLNA, l'affichage dépend de la TV. Les sous-titres DVB/télétexte des chaînes ne sont pas proposés.
 - Beaucoup de fournisseurs limitent le nombre de connexions simultanées : arrête la lecture sur le téléphone avant de caster (l'appli le fait toute seule).
 
+## Notes et descriptions
+- La clé TMDB se saisit dans les réglages, ou s'intègre à la compilation avec `IPTVPLAYER_TMDB_KEY=…` dans `~/.gradle/gradle.properties`.
+  Elle est alors lisible dans l'APK : ne pas le diffuser.
+- IMDb n'a pas d'API gratuite. L'appli identifie donc chaque titre sur [TMDB](https://www.themoviedb.org) (description, genres, identifiant IMDb),
+  puis lit sa note dans le [fichier de notes publié par IMDb](https://developer.imdb.com/non-commercial-datasets/) (9 Mo, retéléchargé au bout d'une semaine).
+  Les deux sources sont réservées à un **usage personnel et non commercial**.
+- Au premier lancement, toute la playlist est analysée en arrière-plan, tant que l'appli est ouverte, et en Wi-Fi seulement sauf demande contraire.
+  L'analyse reprend où elle s'était arrêtée ; les titres introuvables sont recherchés à nouveau après 30 jours.
+- Seuls les titres nettoyés sont envoyés à TMDB, jamais l'adresse de la playlist. Un titre ambigu ou mal orthographié peut rester sans fiche.
+- Un appui sur un film ou une série ouvre sa page : image, description, lecture (ou reprise du dernier épisode commencé),
+  épisodes et titres similaires. Ceux-ci sont les recommandations de TMDB présentes
+  dans la playlist, complétées par les mieux notés des mêmes genres ; ils se limitent aux titres déjà analysés.
+- Les affiches viennent aussi de TMDB, et de la playlist quand TMDB n'en a pas (celles d'IMDb ne sont pas réutilisables).
+- « Populaires » suit les tendances de la semaine sur TMDB (500 films et 500 séries, mises à jour chaque jour), puis l'ordre de la playlist.
+  Les classements de popularité d'IMDb (moviemeter, tvmeter) ne sont pas dans ses fichiers publics, et IMDb interdit de les extraire de son site.
+- « Mieux notés » tient compte du nombre de votes : un 10/10 donné par 5 personnes ne passe pas devant un classique.
+
 ## Organisation du code (`app/src/main/java/com/flaxeo/iptv`)
 - `data/M3uParser.kt` — parseur M3U en streaming + classification live/film/série
 - `data/Models.kt` — `Entry`, `Series`, `Library`
 - `data/PlaylistRepository.kt` — téléchargement/import, cache local, favoris, positions de reprise
+- `data/TitleRepository.kt` — analyse des films et séries en arrière-plan ; `TitleStore.kt` les garde en base locale
+- `data/TitleQuery.kt` — nom et année à rechercher, à partir d'un titre de playlist (`Dune (MULTI) FHD 2021`)
+- `data/TmdbClient.kt`, `data/ImdbRatings.kt` — recherche sur TMDB et lecture du fichier de notes IMDb
 - `cast/CastHub.kt` — point d'entrée unique Chromecast + DLNA (découverte, connexion, contrôle)
 - `cast/StreamRelay.kt`, `cast/RelayService.kt` — relais HTTP téléphone → TV, et service qui le garde actif écran éteint
 - `cast/Tracks.kt` — lecture et choix des pistes audio/sous-titres dans les flux relayés (MKV, MP4, MPEG-TS)
 - `cast/Dlna.kt` — découverte SSDP et client SOAP AVTransport/RenderingControl
-- `ui/` — écrans Compose (configuration, accueil à onglets, série, lecteur/télécommande, bouton de cast)
+- `ui/` — écrans Compose (configuration, accueil à onglets, film, série, lecteur/télécommande, bouton de cast)
 
 ## Licence
 [GPL-3.0](LICENSE), comme le décodeur audio `media3-ffmpeg-decoder` intégré à l'appli.

@@ -133,6 +133,8 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
                 )
             }
 
+            if (state is LibraryState.Ready) TitleSettings()
+
             OutlinedTextField(
                 value = url,
                 onValueChange = { url = it.trim() },
