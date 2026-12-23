@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -61,9 +63,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
@@ -339,6 +345,24 @@ private fun LocalPlayer(
         }
         onDispose { activity?.onKey = null }
     }
+    // Give the selection back as soon as the player is left: if the video still had it when removed, at the end of
+    // the transition, Android would select the first item of the list instead of the one that was opened
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, playerView) {
+        val view = playerView
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                view?.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                view?.isFocusable = true
+            } else if (event == Lifecycle.Event.ON_PAUSE) {
+                view?.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                view?.isFocusable = false
+                view?.findFocus()?.clearFocus()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
@@ -355,7 +379,11 @@ private fun LocalPlayer(
                     })
                 }
             },
-            update = { view -> view.setShowFastForwardButton(!entry.isLive); view.setShowRewindButton(!entry.isLive) },
+            update = { view ->
+                view.setShowFastForwardButton(!entry.isLive)
+                view.setShowRewindButton(!entry.isLive)
+                view.useController = error == null // otherwise it takes the selection from "Réessayer"
+            },
             modifier = Modifier.fillMaxSize(),
         )
         if (controlsVisible || error != null) {
@@ -386,7 +414,14 @@ private fun LocalPlayer(
             ) {
                 Text(error, color = Color.White, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = onRetry) { Text("Réessayer") }
+                val retry = remember { FocusRequester() }
+                val input = LocalInputModeManager.current
+                LaunchedEffect(Unit) {
+                    // Not when the error comes while leaving the player
+                    val shown = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    if (shown && input.inputMode == InputMode.Keyboard) runCatching { retry.requestFocus() }
+                }
+                Button(onClick = onRetry, Modifier.focusRequester(retry).focusFrame(ButtonDefaults.shape)) { Text("Réessayer") }
             }
         }
     }

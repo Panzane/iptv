@@ -14,6 +14,7 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
 - **Suivi des séries** : épisodes vus cochés tout seuls au générique, sur le téléphone comme sur la TV, et reprise au bon épisode ;
   le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
 - **Android TV** (Shield…) : l'appli apparaît sur l'écran d'accueil et s'utilise entièrement à la télécommande (menu à gauche, cadre blanc autour de la sélection).
+- **Mises à jour** : l'appli cherche les nouvelles versions sur GitHub à l'ouverture, puis les télécharge et lance leur installation. Recherche manuelle dans les réglages.
 - **Cast** (bouton en haut de chaque écran) :
   - **Google Cast** : Chromecast, Google TV, Android TV, TV avec Chromecast intégré (Default Media Receiver, rien à enregistrer chez Google).
   - **DLNA/UPnP** : la plupart des TV Samsung, LG, Sony, Philips… (découverte SSDP, contrôle AVTransport).
@@ -26,6 +27,10 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
 M3U_FILE=/chemin/playlist.m3u STATS_OUT=stats.txt ./gradlew testDebugUnitTest --rerun   # statistiques sur une vraie playlist
 ```
 Installer sur le téléphone : `adb install -r app/build/outputs/apk/debug/iptv-player-0.2.0-debug.apk`
+
+### Publier une version
+Augmenter `versionCode` et `versionName`, compiler avec `./gradlew assembleRelease` et créer une release GitHub nommée `v<versionName>` contenant l'APK.
+Il doit être signé avec la même clé que les précédents, sinon Android refuse la mise à jour. Les versions *debug* ne cherchent pas les mises à jour toutes seules.
 
 ## Limites connues du cast
 - Le **Chromecast** (Default Media Receiver) lit HLS (`.m3u8`) et MP4, **pas le MPEG-TS brut** ni toujours le MKV.
@@ -64,6 +69,7 @@ Installer sur le téléphone : `adb install -r app/build/outputs/apk/debug/iptv-
 - `data/TitleRepository.kt` — analyse des films et séries en arrière-plan ; `TitleStore.kt` les garde en base locale
 - `data/TitleQuery.kt` — nom et année à rechercher, à partir d'un titre de playlist (`Dune (MULTI) FHD 2021`)
 - `data/TmdbClient.kt`, `data/ImdbRatings.kt` — recherche sur TMDB et lecture du fichier de notes IMDb
+- `data/Updater.kt` — recherche, téléchargement et installation des nouvelles versions
 - `cast/CastHub.kt` — point d'entrée unique Chromecast + DLNA (découverte, connexion, contrôle)
 - `cast/StreamRelay.kt`, `cast/RelayService.kt` — relais HTTP téléphone → TV, et service qui le garde actif écran éteint
 - `cast/Tracks.kt` — lecture et choix des pistes audio/sous-titres dans les flux relayés (MKV, MP4, MPEG-TS)

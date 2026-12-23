@@ -72,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.flaxeo.iptv.app
 import com.flaxeo.iptv.data.ContentType
@@ -309,12 +310,13 @@ private fun LiveTab(lib: Library, query: String, onOpen: (Entry) -> Unit) {
         when {
             items == null -> Unit
             items.isEmpty() -> EmptyState(if (lib.live.isEmpty()) "Aucune chaîne dans cette playlist" else "Aucun résultat")
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> key(group) { PosterGrid(items, minWidth = if (isWideScreen()) 150.dp else 110.dp) {
                 items(items, key = { it.id }) { e ->
-                    EntryRow(e, e.url in favs, onClick = { returnFocus.open(e.url); onOpen(e) }, onToggleFav = { repo.toggleFavorite(e.url) },
-                        modifier = returnFocus.modifier(e.url))
+                    PosterCard(e.name, listOfNotNull(e.logo), e.url in favs, returnFocus.modifier(e.url),
+                        subtitle = e.group.takeIf { group == null }, logo = true,
+                        onClick = { returnFocus.open(e.url); onOpen(e) }, onLongClick = { repo.toggleFavorite(e.url) })
                 }
-            }
+            } }
         }
     }
 }
@@ -398,7 +400,7 @@ private fun FavoritesTab(lib: Library, query: String, onOpenEntry: (Entry) -> Un
     val series = rememberFiltered(favSeries, query, null, Series::name, Series::group)
     if (entries == null || series == null) return
     if (entries.isEmpty() && series.isEmpty()) {
-        EmptyState("Pas encore de favoris.\nTouche l'étoile d'une chaîne, ou appui long sur un film ou une série.")
+        EmptyState("Pas encore de favoris.\nFais un appui long sur une chaîne, un film ou une série.")
         return
     }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -422,12 +424,11 @@ private fun FavoritesTab(lib: Library, query: String, onOpenEntry: (Entry) -> Un
 @Composable
 fun EntryRow(
     e: Entry, favorite: Boolean, onClick: () -> Unit, onToggleFav: () -> Unit, images: List<String> = listOfNotNull(e.logo),
-    modifier: Modifier = Modifier,
 ) {
     // The star is beside the clickable part, not inside: the remote couldn't select it
     Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(
-        modifier.weight(1f).focusFrame(RoundedCornerShape(8.dp), enlarged = 1f)
+        Modifier.weight(1f).focusFrame(RoundedCornerShape(8.dp), enlarged = 1f)
             .combinedClickable(onClick = onClick, onLongClick = onToggleFav)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -459,7 +460,7 @@ fun EntryRow(
 }
 
 @Composable
-private fun PosterGrid(shown: List<*>, content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
+private fun PosterGrid(shown: List<*>, minWidth: Dp = 110.dp, content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
     val state = rememberLazyGridState()
     var selecting by remember { mutableStateOf(false) }
     // The grid follows its first item when the order changes. At the top, show the new first ones instead,
@@ -470,7 +471,7 @@ private fun PosterGrid(shown: List<*>, content: androidx.compose.foundation.lazy
     }
     LazyVerticalGrid(
         state = state,
-        columns = GridCells.Adaptive(110.dp),
+        columns = GridCells.Adaptive(minWidth),
         contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -483,12 +484,14 @@ private fun PosterGrid(shown: List<*>, content: androidx.compose.foundation.lazy
 @Composable
 fun PosterCard(
     title: String, images: List<String>, favorite: Boolean, modifier: Modifier = Modifier, subtitle: String? = null, rating: Rating? = null,
+    logo: Boolean = false, // a channel: wide card, with the whole logo visible
     onClick: () -> Unit, onLongClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    NoFocusVeil { Column(modifier.onFocusChanged { focused = it.isFocused }.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+    NoFocusVeil { Column(modifier.onFocusChanged { focused = it.isFocused }.remoteClicks(onClick, onLongClick)
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Box(
-            Modifier.focusLook(focused, RoundedCornerShape(8.dp), enlarged = 1.06f).fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))
+            Modifier.focusLook(focused, RoundedCornerShape(8.dp), enlarged = 1.06f).fillMaxWidth().aspectRatio(if (logo) 16f / 9f else 2f / 3f).clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -497,7 +500,8 @@ fun PosterCard(
                 Text(title, Modifier.padding(8.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
                     maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
-            FirstImage(images, Modifier.fillMaxSize(), ContentScale.Crop, onSuccess = { imageOk = true })
+            FirstImage(images, Modifier.fillMaxSize().padding(if (logo) 10.dp else 0.dp), if (logo) ContentScale.Fit else ContentScale.Crop,
+                onSuccess = { imageOk = true })
             if (rating != null) RatingBadge(rating, Modifier.align(Alignment.BottomStart).padding(4.dp))
             if (favorite) {
                 Icon(Icons.Default.Star, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp),
@@ -507,7 +511,7 @@ fun PosterCard(
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 4.dp))
         if (subtitle != null) {
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     } }
 }

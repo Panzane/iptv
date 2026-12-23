@@ -1,5 +1,6 @@
 package com.flaxeo.iptv.ui
 
+import android.view.KeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,27 @@ fun Modifier.focusLook(focused: Boolean, shape: Shape, enlarged: Float): Modifie
     return zIndex(if (focused) 1f else 0f)
         .graphicsLayer { scaleX = scale; scaleY = scale }
         .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
+}
+
+/** `combinedClickable` ignores a long press on the remote's OK button. Goes before it. */
+@Composable
+fun Modifier.remoteClicks(onClick: () -> Unit, onLongClick: () -> Unit): Modifier {
+    var pressed by remember { mutableStateOf(false) }
+    return onPreviewKeyEvent { event ->
+        val key = event.nativeKeyEvent
+        if (key.keyCode != KeyEvent.KEYCODE_DPAD_CENTER && key.keyCode != KeyEvent.KEYCODE_ENTER) return@onPreviewKeyEvent false
+        if (key.action == KeyEvent.ACTION_DOWN) {
+            if (key.repeatCount == 0) pressed = true
+            else if (pressed) { // held down: only once, and no click on release
+                pressed = false
+                onLongClick()
+            }
+        } else if (key.action == KeyEvent.ACTION_UP && pressed) {
+            pressed = false
+            onClick()
+        }
+        true
+    }
 }
 
 /**

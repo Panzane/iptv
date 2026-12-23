@@ -22,6 +22,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        app.updater.checkIfDue()
+    }
+
     /** Sees the keys (TV remote) before the screen does; returns true to keep them. */
     var onKey: ((KeyEvent) -> Boolean)? = null
 

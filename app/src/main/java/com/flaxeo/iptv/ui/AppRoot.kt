@@ -75,6 +75,7 @@ fun AppRoot() {
                             },
                         )
                     }
+                    UpdateDialog()
                 }
                 composable(Routes.SETUP) {
                     SetupScreen(onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })

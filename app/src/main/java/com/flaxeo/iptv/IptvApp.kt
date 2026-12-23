@@ -7,6 +7,7 @@ import com.flaxeo.iptv.cast.CastLog
 import com.flaxeo.iptv.cast.CastProgress
 import com.flaxeo.iptv.data.PlaylistRepository
 import com.flaxeo.iptv.data.TitleRepository
+import com.flaxeo.iptv.data.Updater
 import com.flaxeo.iptv.data.isFinished
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -29,6 +30,8 @@ class IptvApp : Application() {
     }
     val repository: PlaylistRepository by lazy { PlaylistRepository(this, http) }
     val titles: TitleRepository by lazy { TitleRepository(this, http, repository) }
+
+    val updater: Updater by lazy { Updater(this, http) }
 
     /** Must first be touched on the main thread (Cast SDK + MediaRouter requirement). */
     val castHub: CastHub by lazy {

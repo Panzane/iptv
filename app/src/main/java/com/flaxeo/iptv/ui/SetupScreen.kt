@@ -196,6 +196,7 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
                 is LibraryState.Error -> Text(s.message, color = MaterialTheme.colorScheme.error)
                 else -> Unit
             }
+            UpdateSettings()
             Spacer(Modifier.height(24.dp))
         }
     }
