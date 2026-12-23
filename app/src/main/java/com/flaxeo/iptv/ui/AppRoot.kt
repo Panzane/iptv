@@ -1,6 +1,8 @@
 package com.flaxeo.iptv.ui
 
 import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -9,6 +11,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,6 +41,7 @@ object Routes {
     fun player(id: Int) = "player/$id"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppRoot() {
     val context = LocalContext.current
@@ -51,7 +55,8 @@ fun AppRoot() {
         merge(repo.messages, hub.errors).collect { snackbar.showSnackbar(it) }
     }
 
-    Surface(Modifier.fillMaxSize()) {
+    val bringIntoView = if (isWideScreen()) MarginAroundFocus else LocalBringIntoViewSpec.current
+    CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoView) { Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
             NavHost(nav, startDestination = Routes.HOME) {
                 composable(Routes.HOME) {
@@ -105,5 +110,5 @@ fun AppRoot() {
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
         }
-    }
+    } }
 }

@@ -18,7 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +39,7 @@ fun MovieScreen(entryId: Int, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOpe
     val titles by app.titles.titles.collectAsState()
     val similar by produceState(emptyList<Entry>(), info, titles) { value = info?.let { app.titles.similarMovies(it) }.orEmpty() }
     val scroll = rememberScrollState()
+    val focusPlay = remember { mutableStateOf(true) }
 
     TitlePage(entry?.url, { scroll.value }, onBack) { padding ->
         if (entry == null) {
@@ -53,11 +56,13 @@ fun MovieScreen(entryId: Int, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOpe
                 // Tells the language and quality, and shows a wrong match
                 details = "${entry.name} · ${entry.group}",
                 playLabel = if (resume > 0) "Reprendre à ${formatDuration(resume)}" else "Regarder",
+                focusPlay = focusPlay,
                 onPlay = { onPlay(entry) },
             )
             if (similar.isNotEmpty()) {
-                Text("Films similaires", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.titleLarge)
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val side = if (isWideScreen()) 48.dp else 16.dp
+                Text("Films similaires", Modifier.padding(start = side, top = 8.dp), style = MaterialTheme.typography.titleLarge)
+                LazyRow(contentPadding = PaddingValues(horizontal = side, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(similar, key = { it.id }) { e ->
                         val i = titles[app.titles.query(e).key]
                         Box(Modifier.width(120.dp)) {

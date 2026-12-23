@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320 x 180 picture shown on the home screen of Android TV -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="320dp" android:height="180dp" android:drawable="@drawable/ic_launcher_background" />
+    <item android:width="180dp" android:height="180dp" android:gravity="center" android:drawable="@drawable/ic_launcher_foreground" />
+</layer-list>

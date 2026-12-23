@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -63,6 +64,8 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
     val titles by app.titles.titles.collectAsState()
     val similar by produceState(emptyList<Series>(), info, titles) { value = info?.let { app.titles.similarSeries(it) }.orEmpty() }
     val list = rememberLazyListState()
+    val focusPlay = remember { mutableStateOf(true) }
+    val columns = if (isWideScreen()) 6 else 3
 
     TitlePage(
         series?.let(::seriesKey),
@@ -93,6 +96,7 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
                     playLabel = listOfNotNull(
                         if (resume > 0) "Reprendre" else "Regarder", episode, if (resume > 0) "à ${formatDuration(resume)}" else null,
                     ).joinToString(" "),
+                    focusPlay = focusPlay,
                     onPlay = { onPlay(next) },
                 )
             }
@@ -105,7 +109,7 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
                 }
             }
             if (showSimilar && similar.isNotEmpty()) {
-                items(similar.chunked(3), key = { row -> "similar:" + row.first().name }) { row ->
+                items(similar.chunked(columns), key = { row -> "similar:" + row.first().name }) { row ->
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { s ->
                             val i = titles[app.titles.query(s).key]
@@ -114,7 +118,7 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
                                     onClick = { onOpenSeries(s) }, onLongClick = { repo.toggleFavorite(seriesKey(s)) })
                             }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
                 return@LazyColumn
@@ -153,9 +157,12 @@ private fun EpisodeRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val dimmed = MaterialTheme.colorScheme.onSurfaceVariant
+    // The menu is beside the clickable part, not inside: the remote couldn't select it
+    Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = onPlay, onLongClick = { menuOpen = true })
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.weight(1f).focusFrame(RoundedCornerShape(8.dp), enlarged = 1f)
+            .combinedClickable(onClick = onPlay, onLongClick = { menuOpen = true })
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(if (watched) Icons.Default.CheckCircle else Icons.Default.PlayCircle, if (watched) "Vu" else null,
@@ -172,6 +179,7 @@ private fun EpisodeRow(
                     color = MaterialTheme.colorScheme.primary)
             }
         }
+    }
         Box {
             IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Options de l'épisode", tint = dimmed) }
             DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {

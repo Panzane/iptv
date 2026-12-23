@@ -12,8 +12,8 @@ android {
         applicationId = "com.flaxeo.iptv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         // Also kept outside the repo. Without it, the app asks for a key in its settings.
         val tmdbKey = providers.gradleProperty("IPTVPLAYER_TMDB_KEY").getOrElse("")

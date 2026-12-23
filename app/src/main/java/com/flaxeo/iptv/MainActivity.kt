@@ -1,6 +1,8 @@
 package com.flaxeo.iptv
 
+import android.annotation.SuppressLint
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,4 +21,10 @@ class MainActivity : ComponentActivity() {
             IptvTheme { AppRoot() }
         }
     }
+
+    /** Sees the keys (TV remote) before the screen does; returns true to keep them. */
+    var onKey: ((KeyEvent) -> Boolean)? = null
+
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = onKey?.invoke(event) == true || super.dispatchKeyEvent(event)
 }

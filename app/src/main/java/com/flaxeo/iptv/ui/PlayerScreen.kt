@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.view.KeyEvent
 import android.view.View
 import android.widget.Toast
 import androidx.annotation.OptIn
@@ -88,6 +89,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.flaxeo.iptv.MainActivity
 import com.flaxeo.iptv.app
 import com.flaxeo.iptv.cast.CastDevice
 import com.flaxeo.iptv.cast.RemoteState
@@ -279,6 +281,15 @@ fun PlayerScreen(entryId: Int, onBack: () -> Unit) {
     }
 }
 
+private val ARROWS_AND_OK = setOf(
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+)
+private val MEDIA_KEYS = setOf(
+    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+    KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+)
+
 /** Landscape + hidden system bars while the video plays on the phone. */
 @Composable
 private fun FullscreenEffect(enabled: Boolean) {
@@ -306,11 +317,35 @@ private fun LocalPlayer(
     onPrevious: () -> Unit, onNext: () -> Unit, onRetry: () -> Unit, onBack: () -> Unit,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
+    var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    val currentError by rememberUpdatedState(error)
+    val activity = LocalContext.current.findActivity() as? MainActivity
+    // Once its controls are hidden the video no longer has the selection: get the remote's keys from the activity
+    DisposableEffect(activity, playerView) {
+        val view = playerView
+        activity?.onKey = { event ->
+            when {
+                view == null || currentError != null -> false
+                event.keyCode in MEDIA_KEYS -> view.dispatchMediaKeyEvent(event)
+                event.keyCode !in ARROWS_AND_OK || view.isControllerFullyVisible -> false
+                else -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        view.requestFocus()
+                        view.showController()
+                    }
+                    true
+                }
+            }
+        }
+        onDispose { activity?.onKey = null }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     this.player = player
+                    playerView = this
+                    defaultFocusHighlightEnabled = false // a grey veil over the video
                     keepScreenOn = true
                     setShowNextButton(false)
                     setShowPreviousButton(false)

@@ -13,6 +13,7 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
 - **Lecteur** Media3/ExoPlayer : HLS, MPEG-TS, MP4, MKV ; plein écran paysage ; zapping chaîne précédente/suivante dans la catégorie ; épisode suivant automatique ; reprise des films/épisodes là où on s'était arrêté ; choix des pistes audio/sous-titres ; son MP2/AC3 décodé par FFmpeg si le téléphone ne sait pas le faire (bibliothèque `media3-ffmpeg-decoder` de Jellyfin, licence GPL-3.0).
 - **Suivi des séries** : épisodes vus cochés tout seuls au générique, sur le téléphone comme sur la TV, et reprise au bon épisode ;
   le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
+- **Android TV** (Shield…) : l'appli apparaît sur l'écran d'accueil et s'utilise entièrement à la télécommande (menu à gauche, cadre blanc autour de la sélection).
 - **Cast** (bouton en haut de chaque écran) :
   - **Google Cast** : Chromecast, Google TV, Android TV, TV avec Chromecast intégré (Default Media Receiver, rien à enregistrer chez Google).
   - **DLNA/UPnP** : la plupart des TV Samsung, LG, Sony, Philips… (découverte SSDP, contrôle AVTransport).
@@ -67,6 +68,7 @@ Installer sur le téléphone : `adb install -r app/build/outputs/apk/debug/iptv-
 - `cast/StreamRelay.kt`, `cast/RelayService.kt` — relais HTTP téléphone → TV, et service qui le garde actif écran éteint
 - `cast/Tracks.kt` — lecture et choix des pistes audio/sous-titres dans les flux relayés (MKV, MP4, MPEG-TS)
 - `cast/Dlna.kt` — découverte SSDP et client SOAP AVTransport/RenderingControl
+- `ui/RemoteUi.kt` — navigation à la télécommande : cadre de sélection, défilement, retour au dernier élément ouvert
 - `ui/` — écrans Compose (configuration, accueil à onglets, film, série, lecteur/télécommande, bouton de cast)
 
 ## Licence
