@@ -116,7 +116,7 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (repo.sourceUrl != null) {
-                                TextButton(onClick = { scope.launch { repo.refresh() } }) {
+                                TextButton(onClick = { scope.launch { context.app.replay.forget(); repo.refresh() } }) {
                                     Icon(Icons.Default.Refresh, null); Spacer(Modifier.padding(4.dp)); Text("Actualiser")
                                 }
                             }

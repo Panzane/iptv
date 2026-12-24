@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,9 +103,13 @@ import com.panzane.iptv.cast.CastDevice
 import com.panzane.iptv.cast.RemoteState
 import com.panzane.iptv.data.ContentType
 import com.panzane.iptv.data.Entry
+import com.panzane.iptv.data.NowNext
 import com.panzane.iptv.data.PlaylistRepository
 import com.panzane.iptv.data.favoriteChannels
 import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 fun formatDuration(ms: Long): String {
     val s = ms / 1000
@@ -266,11 +272,21 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onBack: () -> Unit) {
         if (start > 0) Toast.makeText(context, "Reprise à ${formatDuration(start)}", Toast.LENGTH_SHORT).show()
     }
 
+    // What is on this channel, until the programme changes
+    val onAir by produceState<NowNext?>(null, entry.id) {
+        value = null
+        while (entry.isLive) {
+            value = app.replay.nowNext(entry)
+            val change = value?.let { it.current?.stop ?: it.next?.start } ?: break
+            delay((change * 1000 - System.currentTimeMillis()).coerceAtLeast(0) + 1_000)
+        }
+    }
+
     FullscreenEffect(enabled = !isCasting)
 
     if (isCasting) {
         RemoteControl(
-            entry = entry,
+            entry = entry, onAir = onAir,
             device = connected!!,
             remote = remote,
             hasPrevious = previous != null, hasNext = next != null,
@@ -281,7 +297,7 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onBack: () -> Unit) {
         )
     } else {
         LocalPlayer(
-            player = player, entry = entry, error = error,
+            player = player, entry = entry, onAir = onAir, error = error,
             hasPrevious = previous != null, hasNext = next != null,
             onPrevious = { previous?.let { currentId = it.id } },
             onNext = { next?.let { currentId = it.id } },
@@ -296,7 +312,7 @@ private val ARROWS_AND_OK = setOf(
     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
 )
 private val LEFT_AND_RIGHT = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
-private const val CHANNEL_NAME_MS = 3_000L
+private const val CHANNEL_NAME_MS = 4_000L
 private val MEDIA_KEYS = setOf(
     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
     KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
@@ -324,7 +340,7 @@ private fun FullscreenEffect(enabled: Boolean) {
 @OptIn(UnstableApi::class)
 @Composable
 private fun LocalPlayer(
-    player: ExoPlayer, entry: Entry, error: String?,
+    player: ExoPlayer, entry: Entry, onAir: NowNext?, error: String?,
     hasPrevious: Boolean, hasNext: Boolean,
     onPrevious: () -> Unit, onNext: () -> Unit, onRetry: () -> Unit, onBack: () -> Unit,
 ) {
@@ -421,7 +437,8 @@ private fun LocalPlayer(
                 Column(Modifier.weight(1f)) {
                     Text(entry.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium)
-                    Text(entry.group, color = Color.White.copy(alpha = 0.7f), maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                    if (onAir != null) OnAir(onAir, Color.White, MaterialTheme.typography.bodyMedium)
+                    else Text(entry.group, color = Color.White.copy(alpha = 0.7f), maxLines = 1, style = MaterialTheme.typography.bodySmall)
                 }
                 if (hasPrevious) IconButton(onClick = onPrevious) {
                     Icon(Icons.Default.SkipPrevious, if (entry.isLive) "Chaîne précédente" else "Épisode précédent", tint = Color.White)
@@ -434,7 +451,7 @@ private fun LocalPlayer(
         }
         if (zapping) {
             var nameVisible by remember { mutableStateOf(true) }
-            LaunchedEffect(entry.id) {
+            LaunchedEffect(entry.id, onAir) { // a little longer once the programme is known, and again when it changes
                 nameVisible = true
                 delay(CHANNEL_NAME_MS)
                 nameVisible = false
@@ -446,7 +463,8 @@ private fun LocalPlayer(
                 ) {
                     Text(entry.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.headlineSmall)
-                    Text(entry.group, color = Color.White.copy(alpha = 0.7f), maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+                    if (onAir != null) OnAir(onAir, Color.White, MaterialTheme.typography.titleMedium)
+                    else Text(entry.group, color = Color.White.copy(alpha = 0.7f), maxLines = 1, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -470,9 +488,23 @@ private fun LocalPlayer(
     }
 }
 
+private val HOUR = DateTimeFormatter.ofPattern("HH:mm")
+
+/** The programme being shown, and the next one. */
+@Composable
+private fun OnAir(onAir: NowNext, color: Color, style: TextStyle) {
+    fun hour(seconds: Long) = HOUR.format(Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()))
+    onAir.current?.let {
+        Text("${hour(it.start)} – ${hour(it.stop)}  ${it.title}", color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
+    }
+    onAir.next?.let {
+        Text("Ensuite à ${hour(it.start)} : ${it.title}", color = color.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
+    }
+}
+
 @Composable
 private fun RemoteControl(
-    entry: Entry, device: CastDevice, remote: RemoteState,
+    entry: Entry, onAir: NowNext?, device: CastDevice, remote: RemoteState,
     hasPrevious: Boolean, hasNext: Boolean,
     onPrevious: () -> Unit, onNext: () -> Unit, onBack: () -> Unit, onReplay: () -> Unit,
 ) {
@@ -503,6 +535,7 @@ private fun RemoteControl(
             }
             Spacer(Modifier.height(24.dp))
             Text(entry.name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2)
+            if (onAir != null) OnAir(onAir, MaterialTheme.colorScheme.onSurface, MaterialTheme.typography.bodyMedium)
             Text("Lecture sur ${device.name}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(24.dp))
 

@@ -13,8 +13,13 @@ import java.util.Base64
 /** A channel whose past programmes are kept by the provider for [days] days. */
 data class ReplayChannel(val entry: Entry, val streamId: Int, val days: Int)
 
-/** Times in seconds. [serverStart] is the start as the provider writes it, in its own time zone, when it is known. */
-data class Programme(val title: String, val description: String, val start: Long, val stop: Long, val serverStart: String? = null) {
+/**
+ * Times in seconds. [serverStart] is the start as the provider writes it, in its own time zone, when it is known.
+ * [archived]: the provider says it can be watched again.
+ */
+data class Programme(
+    val title: String, val description: String, val start: Long, val stop: Long, val serverStart: String? = null, val archived: Boolean = false,
+) {
     fun day(zone: ZoneId): LocalDate = Instant.ofEpochSecond(start).atZone(zone).toLocalDate()
 }
 
@@ -78,24 +83,57 @@ fun parseServerZone(json: String): ZoneId? = try {
 
 private val SERVER_START = Regex("""(\d{4}-\d\d-\d\d) (\d\d):(\d\d).*""")
 
-/** The programmes of a channel that are over and still kept, most recent first. Empty when the provider has no guide for it. */
-fun parseGuide(json: String, days: Int, now: Long): List<Programme> {
-    val rows = try { JSONObject(json).optJSONArray("epg_listings") } catch (e: JSONException) { null } ?: return emptyList()
-    val past = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.filter {
-        val start = it.optLong("start_timestamp")
-        val stop = it.optLong("stop_timestamp")
-        start in 1 until stop && stop <= now && start >= now - days * DAY
+/** All the programmes known for a channel at [fetchedAt] (in seconds), past and to come, in order. Kept for a day. */
+class Guide(val fetchedAt: Long, val programmes: List<Programme>) {
+
+    /** Those that are over and can still be watched, most recent first. */
+    fun past(days: Int, now: Long): List<Programme> {
+        val (before, since) = programmes.filter { it.stop <= now && it.start >= now - days * DAY }.partition { it.stop <= fetchedAt }
+        // The provider says which ones it really kept, not all providers do. It couldn't yet for those that ended since.
+        return (before.filter { it.archived }.ifEmpty { before } + since).sortedByDescending { it.start }
     }
-    // The provider says which ones it really kept; not all of them do
-    val kept = past.filter { it.optInt("has_archive") != 0 }.ifEmpty { past }
-    return kept.map {
-        Programme(
-            title = decode(it.optString("title")).ifEmpty { "Sans titre" }, description = decode(it.optString("description")),
-            start = it.optLong("start_timestamp"), stop = it.optLong("stop_timestamp"),
-            serverStart = SERVER_START.matchEntire(it.optString("start"))?.destructured?.let { (day, h, m) -> "$day:$h-$m" },
-        )
-    }.distinctBy { it.start }.sortedByDescending { it.start }
+
+    /** Null when nothing is known at that time. */
+    fun nowNext(now: Long): NowNext? {
+        val current = programmes.lastOrNull { it.start <= now && now < it.stop }
+        val next = programmes.firstOrNull { it.start > now }
+        return if (current == null && next == null) null else NowNext(current, next)
+    }
+
+    fun toJson(): String = JSONObject().put("at", fetchedAt).put("programmes", JSONArray(programmes.map {
+        JSONArray(listOf(it.title, it.description, it.start, it.stop, it.serverStart.orEmpty(), it.archived))
+    })).toString()
+
+    companion object {
+        /** The provider's answer; without programmes when it has no guide for this channel. */
+        fun parse(json: String, fetchedAt: Long): Guide {
+            val rows = try { JSONObject(json).optJSONArray("epg_listings") } catch (e: JSONException) { null } ?: JSONArray()
+            val programmes = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+                .filter { it.optLong("start_timestamp") in 1 until it.optLong("stop_timestamp") }
+                .map(::programme).distinctBy { it.start }.sortedBy { it.start }
+            return Guide(fetchedAt, programmes)
+        }
+
+        /** @throws JSONException */
+        fun fromJson(json: String): Guide {
+            val root = JSONObject(json)
+            val rows = root.getJSONArray("programmes")
+            return Guide(root.getLong("at"), (0 until rows.length()).map { rows.getJSONArray(it) }.map {
+                Programme(it.getString(0), it.getString(1), it.getLong(2), it.getLong(3), it.getString(4).ifEmpty { null }, it.getBoolean(5))
+            })
+        }
+    }
 }
+
+/** What is on a channel; either may be unknown. */
+data class NowNext(val current: Programme?, val next: Programme?)
+
+private fun programme(row: JSONObject) = Programme(
+    title = decode(row.optString("title")).ifEmpty { "Sans titre" }, description = decode(row.optString("description")),
+    start = row.optLong("start_timestamp"), stop = row.optLong("stop_timestamp"),
+    serverStart = SERVER_START.matchEntire(row.optString("start"))?.destructured?.let { (day, h, m) -> "$day:$h-$m" },
+    archived = row.optInt("has_archive") != 0,
+)
 
 private fun decode(text: String): String = try {
     String(Base64.getDecoder().decode(text.trim()), Charsets.UTF_8).trim()

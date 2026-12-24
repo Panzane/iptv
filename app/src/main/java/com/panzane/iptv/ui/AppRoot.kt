@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -54,6 +56,12 @@ fun AppRoot() {
 
     LaunchedEffect(Unit) {
         merge(repo.messages, hub.errors).collect { snackbar.showSnackbar(it) }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        // Not while a film or a channel is open: see updateIfDue
+        if (nav.currentDestination?.route == Routes.HOME) repo.applyUpdate()
+        repo.updateIfDue()
     }
 
     val bringIntoView = if (isWideScreen()) MarginAroundFocus else LocalBringIntoViewSpec.current

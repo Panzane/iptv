@@ -2,9 +2,12 @@ package com.panzane.iptv.data
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
+import android.net.ConnectivityManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
@@ -90,11 +93,56 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
         uninterrupted { parseCache() }
     }
 
+    private var updateJob: Job? = null
+    private var lastUpdateTry = 0L
+    private var updated = false
+
+    /**
+     * Downloads the playlist again once a week, in the background and not on mobile data. The new one is only used from
+     * [applyUpdate]: the entries are numbered again, which would change what is being watched.
+     */
+    fun updateIfDue() {
+        val url = sourceUrl ?: return
+        val now = System.currentTimeMillis()
+        if (updateJob?.isActive == true || !cacheFile.exists() || now - cacheFile.lastModified() < UPDATE_MS || now - lastUpdateTry < RETRY_MS) return
+        if (context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return
+        lastUpdateTry = now
+        updateJob = scope.launch {
+            val new = File(cacheFile.parentFile, "playlist.m3u.new")
+            try {
+                withContext(Dispatchers.IO) {
+                    download(url, new)
+                    // Don't replace a good playlist with an empty one: nobody is there to see it
+                    if (!new.useLines { lines -> lines.any { it.startsWith("#EXTINF", ignoreCase = true) } }) throw IOException("Playlist vide")
+                }
+                // Not reached if another playlist was chosen meanwhile
+                if (new.renameTo(cacheFile)) updated = true
+            } catch (e: IOException) {
+                Log.w("Playlist", "weekly update failed: ${e.javaClass.simpleName}") // the current one stays; tried again later
+            } finally {
+                new.delete()
+            }
+        }
+    }
+
+    /** Switches to the playlist downloaded by [updateIfDue], if any. To be called when nothing of the current one is open. */
+    fun applyUpdate() {
+        if (!updated || _state.value !is LibraryState.Ready) return
+        updated = false
+        scope.launch { loadLock.withLock { parseCache() } }
+    }
+
+    private fun cancelUpdate() {
+        updateJob?.cancel()
+        updated = false
+    }
+
     suspend fun importFromUrl(url: String) = uninterrupted {
+        cancelUpdate()
         val previous = _state.value
         _state.value = LibraryState.Loading
         try {
-            download(url)
+            download(url, cacheFile)
             prefs.edit().putString(KEY_URL, url).putString(KEY_LABEL, url).apply()
             parseCache()
         } catch (e: CancellationException) {
@@ -105,13 +153,14 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     }
 
     suspend fun importFromFile(uri: Uri, displayName: String?) = uninterrupted {
+        cancelUpdate()
         val previous = _state.value
         _state.value = LibraryState.Loading
         try {
             withContext(Dispatchers.IO) {
                 val input = context.contentResolver.openInputStream(uri)
                     ?: throw IOException("Fichier illisible")
-                writeAtomically { out -> input.use { it.copyTo(out) } }
+                writeAtomically(cacheFile) { out -> input.use { it.copyTo(out) } }
             }
             prefs.edit().remove(KEY_URL).putString(KEY_LABEL, displayName ?: uri.toString()).apply()
             parseCache()
@@ -130,12 +179,13 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
 
     fun clear() {
         scope.coroutineContext.cancelChildren()
+        updated = false
         cacheFile.delete()
         prefs.edit().remove(KEY_URL).remove(KEY_LABEL).apply()
         _state.value = LibraryState.NoPlaylist
     }
 
-    private suspend fun download(url: String) = withContext(Dispatchers.IO) {
+    private suspend fun download(url: String, target: File) = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
         http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build().newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
@@ -145,12 +195,12 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
                 throw IOException("HTTP ${resp.code}" + if (reason.isNotEmpty()) " – $reason" else "")
             }
             val body = resp.body ?: throw IOException("Réponse vide")
-            writeAtomically { out -> body.byteStream().copyTo(out) }
+            writeAtomically(target) { out -> body.byteStream().copyTo(out) }
         }
     }
 
-    private fun writeAtomically(write: (java.io.OutputStream) -> Unit) {
-        val tmp = File(cacheFile.parentFile, "playlist.m3u.tmp")
+    private fun writeAtomically(target: File, write: (java.io.OutputStream) -> Unit) {
+        val tmp = File(target.path + ".tmp")
         tmp.outputStream().buffered().use(write)
         // Don't overwrite a good playlist with an HTML error page or an expired-account message.
         val head = tmp.inputStream().use { input -> ByteArray(8192).let { b -> String(b, 0, maxOf(0, input.read(b))) } }
@@ -158,8 +208,8 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
             tmp.delete()
             throw IOException("Ce fichier n'est pas une playlist M3U")
         }
-        if (!tmp.renameTo(cacheFile)) {
-            tmp.copyTo(cacheFile, overwrite = true); tmp.delete()
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true); tmp.delete()
         }
     }
 
@@ -231,6 +281,8 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
 
     companion object {
         const val USER_AGENT = "IPTVPlayer/1.0 (Linux; Android) ExoPlayer"
+        private const val UPDATE_MS = 7 * 24 * 3600_000L
+        private const val RETRY_MS = 3600_000L
         private const val KEY_URL = "source_url"
         private const val KEY_LABEL = "source_label"
         private const val KEY_FAVS = "favorites"

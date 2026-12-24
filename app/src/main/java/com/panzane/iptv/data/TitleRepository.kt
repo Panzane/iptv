@@ -63,11 +63,14 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
     val indexState: StateFlow<IndexState> = _indexState.asStateFlow()
 
     private val queries = ConcurrentHashMap<String, TitleQuery>()
-    private val recommendations = ConcurrentHashMap<Pair<ContentType, Int>, List<Int>>()
+    /** What TMDB recommends for each title that was opened, kept for a week: "date|id,id,id". */
+    private val recommendations = context.getSharedPreferences("recommendations", Context.MODE_PRIVATE)
     private val manualStarts = MutableStateFlow(0)
     private val loaded = scope.launch(Dispatchers.IO) {
         val saved = store.all()
         _titles.update { saved + it }
+        val old = recommendations.all.filterValues { it !is String || isOld(it) }.keys
+        if (old.isNotEmpty()) recommendations.edit().apply { old.forEach(::remove) }.apply()
     }
 
     init {
@@ -136,16 +139,29 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
 
     private suspend fun <T> similar(type: ContentType, title: TitleInfo, candidates: List<T>, query: (T) -> TitleQuery): List<T> {
         val id = title.tmdbId ?: return emptyList()
-        val recommended = recommendations[type to id] ?: try {
-            _apiKey.value?.let { TmdbClient(http, it).recommendations(type, id) }.orEmpty().also { recommendations[type to id] = it }
-        } catch (_: IOException) {
-            emptyList() // those of the same genres are still found
-        }
+        val recommended = recommendations(type, id)
         return withContext(Dispatchers.Default) {
             val titles = _titles.value
             similarTitles(title, recommended, candidates, { titles[query(it).key] })
         }
     }
+
+    private suspend fun recommendations(type: ContentType, id: Int): List<Int> {
+        val saved = recommendations.getString("${type.name}:$id", null)
+        val known = saved?.substringAfter('|')?.split(',')?.mapNotNull(String::toIntOrNull)
+        if (known != null && !isOld(saved)) return known
+        val key = _apiKey.value ?: return known.orEmpty()
+        return try {
+            TmdbClient(http, key).recommendations(type, id).also {
+                recommendations.edit().putString("${type.name}:$id", "${System.currentTimeMillis()}|${it.joinToString(",")}").apply()
+            }
+        } catch (_: IOException) {
+            known.orEmpty() // those of the same genres are still found
+        }
+    }
+
+    private fun isOld(savedRecommendations: String) =
+        System.currentTimeMillis() - (savedRecommendations.substringBefore('|').toLongOrNull() ?: 0) > RECOMMENDATIONS_MAX_AGE_MS
 
     private fun needsLookup(query: TitleQuery): Boolean {
         val info = _titles.value[query.key] ?: return true
@@ -242,7 +258,8 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
         private const val KEY_API = "tmdb_key"
         private const val KEY_POPULAR = "popular_"
         private const val KEY_POPULAR_DATE = "popular_date"
-        private const val POPULAR_MAX_AGE_MS = 24 * 3600_000L
+        private const val POPULAR_MAX_AGE_MS = 7 * 24 * 3600_000L
+        private const val RECOMMENDATIONS_MAX_AGE_MS = 7 * 24 * 3600_000L
         private const val PARALLEL_LOOKUPS = 6
         private const val BATCH_SIZE = 100
         private const val MAX_FAILURES_IN_A_ROW = 12

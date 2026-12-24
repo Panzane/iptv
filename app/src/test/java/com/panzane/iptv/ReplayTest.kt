@@ -2,10 +2,10 @@ package com.panzane.iptv
 
 import com.panzane.iptv.data.ContentType
 import com.panzane.iptv.data.Entry
+import com.panzane.iptv.data.Guide
 import com.panzane.iptv.data.Programme
 import com.panzane.iptv.data.XtreamAccount
 import com.panzane.iptv.data.hourlyProgrammes
-import com.panzane.iptv.data.parseGuide
 import com.panzane.iptv.data.parseReplayChannels
 import com.panzane.iptv.data.parseServerZone
 import com.panzane.iptv.data.replayDays
@@ -49,18 +49,35 @@ class ReplayTest {
     }
 
     @Test fun keepsOnlyWhatCanBeWatched() {
-        val programmes = parseGuide(guide(
+        val guide = Guide.parse(guide(
             row("Trop vieux", now - 3 * 86400, now - 3 * 86400 + 60, 1),
             row("Journal", now - 7200, now - 3600, 1, "2026-12-24 13:00:00"),
             row("Pas gardé", now - 3600, now - 1800, 0),
             row("Météo", now - 1800, now, 1),
-            row("En cours", now - 60, now + 60, 1),
-        ), days = 2, now = now)
-        assertEquals(listOf("Météo", "Journal"), programmes.map { it.title })
-        assertEquals("2026-12-24:13-00", programmes[1].serverStart)
+            row("En cours", now, now + 60, 0),
+            row("Plus tard", now + 60, now + 120, 0),
+        ), fetchedAt = now)
+        assertEquals(listOf("Météo", "Journal"), guide.past(2, now).map { it.title })
+        assertEquals("2026-12-24:13-00", guide.past(2, now)[1].serverStart)
+        // What ended since the guide was asked is there too, still without what wasn't kept
+        assertEquals(listOf("En cours", "Météo", "Journal"), guide.past(2, now + 60).map { it.title })
+        // The same once saved
+        assertEquals(guide.programmes, Guide.fromJson(guide.toJson()).programmes)
+        assertEquals(now, Guide.fromJson(guide.toJson()).fetchedAt)
         // This provider doesn't say what it kept
-        assertEquals(1, parseGuide(guide(row("A", now - 7200, now - 3600, 0)), 2, now).size)
-        assertEquals(0, parseGuide("[]", 2, now).size)
+        assertEquals(1, Guide.parse(guide(row("A", now - 7200, now - 3600, 0)), now).past(2, now).size)
+        assertEquals(0, Guide.parse("[]", now).past(2, now).size)
+    }
+
+    @Test fun tellsWhatIsOn() {
+        val guide = Guide.parse(guide(
+            row("Film", now + 600, now + 6000, 0), row("Journal", now - 600, now + 600, 0), row("Avant", now - 1200, now - 600, 1),
+        ), now)
+        fun titles(at: Long) = guide.nowNext(at)?.let { it.current?.title to it.next?.title }
+        assertEquals("Journal" to "Film", titles(now))
+        assertEquals("Film" to null, titles(now + 600)) // the next one has just started
+        assertEquals(null to "Avant", titles(now - 1300))
+        assertNull(titles(now + 6000))
     }
 
     @Test fun makesTheAddress() {

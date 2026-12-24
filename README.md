@@ -3,6 +3,7 @@
 Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Chromecast **et** TV DLNA).
 
 ## Fonctionnalités
+- **Mises à jour des données** : playlist (si elle vient d'une URL, en Wi-Fi ou Ethernet), notes, classement et titres similaires une fois par semaine ; programmes une fois par jour pour chaque chaîne regardée. « Actualiser », dans les réglages, recharge tout de suite la playlist et les programmes.
 - **Playlist** : URL (actualisable), fichier `.m3u` du téléphone, ou identifiants Xtream Codes (serveur / identifiant / mot de passe).
 - **Tri automatique** en 3 onglets : TV en direct, Films, Séries.
   - Xtream (`/movie/…`, `/series/…`), `group-title` (VOD, Films, Séries…), motif `S01E02` / `1x02`, extension (`.mp4`, `.mkv`…).
@@ -14,6 +15,7 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
 - **Lecteur** Media3/ExoPlayer : HLS, MPEG-TS, MP4, MKV ; plein écran paysage ; zapping chaîne précédente/suivante dans la catégorie (ou dans les favoris) ; épisode suivant automatique ; reprise des films/épisodes là où on s'était arrêté ; choix des pistes audio/sous-titres ; son MP2/AC3 décodé par FFmpeg si le téléphone ne sait pas le faire (bibliothèque `media3-ffmpeg-decoder` de Jellyfin, licence GPL-3.0).
 - **Suivi des séries** : épisodes vus cochés tout seuls au générique, sur le téléphone comme sur la TV, et reprise au bon épisode ;
   le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
+- **Programme en cours et suivant** affichés en arrivant sur une chaîne et avec les commandes du lecteur, si le fournisseur a un guide (Xtream Codes).
 - **Replay** : si le fournisseur le propose (Xtream Codes), chaînes concernées, jours disponibles et émissions passées à revoir, avec pause et avance rapide. Sans guide, une tranche par heure.
 - **Android TV** (Shield…) : l'appli apparaît sur l'écran d'accueil et s'utilise entièrement à la télécommande (menu à gauche, cadre blanc autour de la sélection). Pendant une chaîne, haut et bas changent de chaîne, OK affiche les commandes (langue, sous-titres…).
 - **Mises à jour** : l'appli cherche les nouvelles versions sur GitHub à l'ouverture, puis les télécharge et lance leur installation. Recherche manuelle dans les réglages.
@@ -60,7 +62,7 @@ Il doit être signé avec la même clé que les précédents, sinon Android refu
   épisodes et titres similaires. Ceux-ci sont les recommandations de TMDB présentes
   dans la playlist, complétées par les mieux notés des mêmes genres ; ils se limitent aux titres déjà analysés.
 - Les affiches viennent aussi de TMDB, et de la playlist quand TMDB n'en a pas (celles d'IMDb ne sont pas réutilisables).
-- « Populaires » suit les tendances de la semaine sur TMDB (500 films et 500 séries, mises à jour chaque jour), puis l'ordre de la playlist.
+- « Populaires » suit les tendances de la semaine sur TMDB (500 films et 500 séries, mises à jour chaque semaine), puis l'ordre de la playlist.
   Les classements de popularité d'IMDb (moviemeter, tvmeter) ne sont pas dans ses fichiers publics, et IMDb interdit de les extraire de son site.
 - « Mieux notés » tient compte du nombre de votes : un 10/10 donné par 5 personnes ne passe pas devant un classique.
 
