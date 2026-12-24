@@ -102,6 +102,7 @@ import com.flaxeo.iptv.cast.RemoteState
 import com.flaxeo.iptv.data.ContentType
 import com.flaxeo.iptv.data.Entry
 import com.flaxeo.iptv.data.PlaylistRepository
+import com.flaxeo.iptv.data.favoriteChannels
 import kotlinx.coroutines.delay
 
 fun formatDuration(ms: Long): String {
@@ -117,7 +118,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(entryId: Int, onBack: () -> Unit) {
+fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.app
     val repo = app.repository
@@ -133,10 +134,12 @@ fun PlayerScreen(entryId: Int, onBack: () -> Unit) {
         return
     }
 
-    // Channels of the same group (zapping) or episodes of the same series (next episode).
+    // Channels of the same group, or the favorites when opened from there (zapping), or episodes of the same series (next episode).
     val siblings = remember(entry.id) {
         when (entry.type) {
-            ContentType.LIVE -> library.live.filter { it.group == entry.group }
+            ContentType.LIVE ->
+                if (fromFavorites) library.favoriteChannels(repo.favorites.value, repo.favoriteOrder.value)
+                else library.live.filter { it.group == entry.group }
             ContentType.SERIES -> library.series(entry.seriesName ?: entry.name)?.episodes ?: listOf(entry)
             ContentType.MOVIE -> listOf(entry)
         }

@@ -53,6 +53,10 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     private val _favorites = MutableStateFlow(prefs.getStringSet(KEY_FAVS, emptySet())!!.toSet())
     val favorites: StateFlow<Set<String>> = _favorites.asStateFlow()
 
+    private val _favoriteOrder = MutableStateFlow(prefs.getString(KEY_FAVS_ORDER, null)?.split('\n').orEmpty())
+    /** URLs of the favorite channels as arranged by the user: see [favoriteChannels]. */
+    val favoriteOrder: StateFlow<List<String>> = _favoriteOrder.asStateFlow()
+
     private val _watched = MutableStateFlow(watchedPrefs.all.keys.toSet())
     /** URLs of the episodes watched to the end. */
     val watched: StateFlow<Set<String>> = _watched.asStateFlow()
@@ -188,8 +192,20 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     // --- Favourites (keyed by URL so they survive a playlist refresh) ---
 
     fun toggleFavorite(key: String) {
+        if (library.live.any { it.url == key }) {
+            // A new favorite goes last, after those that were never placed
+            val others = library.favoriteChannels(_favorites.value, _favoriteOrder.value).map { it.url } - key
+            saveFavoriteOrder(mergeOrder(others, _favoriteOrder.value - key) + if (key in _favorites.value) emptyList() else listOf(key))
+        }
         _favorites.update { if (key in it) it - key else it + key }
         prefs.edit().putStringSet(KEY_FAVS, _favorites.value).apply()
+    }
+
+    fun arrangeFavorites(channels: List<Entry>) = saveFavoriteOrder(mergeOrder(channels.map { it.url }, _favoriteOrder.value))
+
+    private fun saveFavoriteOrder(order: List<String>) {
+        _favoriteOrder.value = order
+        prefs.edit().putString(KEY_FAVS_ORDER, order.joinToString("\n").ifEmpty { null }).apply()
     }
 
     // --- Resume positions for movies / episodes ---
@@ -218,5 +234,6 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
         private const val KEY_URL = "source_url"
         private const val KEY_LABEL = "source_label"
         private const val KEY_FAVS = "favorites"
+        private const val KEY_FAVS_ORDER = "favorites_order"
     }
 }

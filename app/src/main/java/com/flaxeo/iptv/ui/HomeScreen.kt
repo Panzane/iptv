@@ -1,8 +1,10 @@
 package com.flaxeo.iptv.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,10 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -27,12 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +54,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -66,10 +67,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -83,6 +88,7 @@ import com.flaxeo.iptv.data.Rating
 import com.flaxeo.iptv.data.Series
 import com.flaxeo.iptv.data.SortOrder
 import com.flaxeo.iptv.data.TitleQuery
+import com.flaxeo.iptv.data.favoriteChannels
 import com.flaxeo.iptv.data.normalize
 import com.flaxeo.iptv.data.sortedByOrder
 import kotlinx.coroutines.Dispatchers
@@ -93,15 +99,18 @@ enum class Tab(val label: String, val icon: ImageVector) {
     LIVE("TV", Icons.Default.Tv),
     MOVIES("Films", Icons.Default.Movie),
     SERIES("Séries", Icons.Default.VideoLibrary),
-    FAVORITES("Favoris", Icons.Default.Favorite),
 }
+
+/** The favorites, chosen like a category. Not a name a playlist could use for one of its own. */
+private const val FAVORITES = "\u0000favorites"
 
 fun seriesKey(s: Series) = "series:${s.name}"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    onOpenEntry: (Entry) -> Unit,
+    onOpenChannel: (Entry, fromFavorites: Boolean) -> Unit,
+    onOpenMovie: (Entry) -> Unit,
     onOpenSeries: (Series) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRemote: (String) -> Unit,
@@ -179,10 +188,9 @@ fun HomeScreen(
                 }
             } else {
                 when (tab) {
-                    Tab.LIVE -> LiveTab(lib, query, onOpenEntry)
-                    Tab.MOVIES -> MoviesTab(lib, query, onOpenEntry)
+                    Tab.LIVE -> LiveTab(lib, query, onOpenChannel)
+                    Tab.MOVIES -> MoviesTab(lib, query, onOpenMovie)
                     Tab.SERIES -> SeriesTab(lib, query, onOpenSeries)
-                    Tab.FAVORITES -> FavoritesTab(lib, query, onOpenEntry, onOpenSeries)
                 }
             }
         }
@@ -276,15 +284,24 @@ private fun BrowseBar(type: ContentType, browsing: Browsing, onChange: (Browsing
 }
 
 @Composable
-private fun GroupChips(groups: List<String>, selected: String?, onSelect: (String?) -> Unit) {
-    if (groups.size <= 1) return
+private fun GroupChips(groups: List<String>, selected: String?, withAll: Boolean = true, onSelect: (String?) -> Unit) {
+    if (groups.isEmpty()) return
+    val default = if (withAll) null else FAVORITES
     LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("Tout") }) }
+        if (withAll) item { FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("Tout") }) }
+        item {
+            FilterChip(
+                selected = selected == FAVORITES,
+                onClick = { onSelect(if (selected == FAVORITES) default else FAVORITES) },
+                label = { Text("Favoris") },
+                leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) },
+            )
+        }
         items(groups) { g ->
-            FilterChip(selected = selected == g, onClick = { onSelect(if (selected == g) null else g) }, label = { Text(g) })
+            FilterChip(selected = selected == g, onClick = { onSelect(if (selected == g) default else g) }, label = { Text(g) })
         }
     }
 }
@@ -299,22 +316,52 @@ private fun EmptyState(text: String) {
 // ---------------------------------------------------------------- tabs
 
 @Composable
-private fun LiveTab(lib: Library, query: String, onOpen: (Entry) -> Unit) {
+private fun LiveTab(lib: Library, query: String, onOpen: (Entry, fromFavorites: Boolean) -> Unit) {
     val repo = LocalContext.current.app.repository
     val favs by repo.favorites.collectAsState()
-    var group by rememberSaveable { mutableStateOf<String?>(null) }
+    val order by repo.favoriteOrder.collectAsState()
+    val favorites = remember(lib, favs, order) { lib.favoriteChannels(favs, order) }
+    // Opens on the first category as long as there is no favorite to show
+    var group by rememberSaveable { mutableStateOf(if (favorites.isEmpty()) lib.liveGroups.firstOrNull() ?: FAVORITES else FAVORITES) }
     val returnFocus = rememberReturnFocus()
-    val items = rememberFiltered(lib.live, query, group, Entry::name, Entry::group)
+    // There is no "Tout" here: a search made from the favorites looks through all the channels
+    val onlyFavorites = group == FAVORITES && query.isBlank()
+    val grid = key(group) { rememberLazyGridState() }
+    val arranging = remember(lib, grid) { Arranging(grid, repo::arrangeFavorites) }
+    val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    var menuFor by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(onlyFavorites) { if (!onlyFavorites) arranging.stop() }
+    BackHandler(arranging.active) { arranging.back() }
+    val items = if (onlyFavorites) arranging.channels ?: favorites
+        else rememberFiltered(lib.live, query, group.takeIf { it != FAVORITES }, Entry::name, Entry::group)
     Column {
-        GroupChips(lib.liveGroups, group) { group = it }
+        if (arranging.active) ArrangingBar(arranging)
+        else GroupChips(lib.liveGroups, group, withAll = false) { group = it ?: FAVORITES }
         when {
             items == null -> Unit
-            items.isEmpty() -> EmptyState(if (lib.live.isEmpty()) "Aucune chaîne dans cette playlist" else "Aucun résultat")
-            else -> key(group) { PosterGrid(items, minWidth = if (isWideScreen()) 150.dp else 110.dp) {
+            items.isEmpty() -> EmptyState(when {
+                lib.live.isEmpty() -> "Aucune chaîne dans cette playlist"
+                onlyFavorites -> "Pas encore de favoris.\nFais un appui long sur une chaîne pour l'ajouter."
+                else -> "Aucun résultat"
+            })
+            else -> key(group) { PosterGrid(items, minWidth = if (isWideScreen()) 150.dp else 110.dp, grid, arranging) {
                 items(items, key = { it.id }) { e ->
-                    PosterCard(e.name, listOfNotNull(e.logo), e.url in favs, returnFocus.modifier(e.url),
-                        subtitle = e.group.takeIf { group == null }, logo = true,
-                        onClick = { returnFocus.open(e.url); onOpen(e) }, onLongClick = { repo.toggleFavorite(e.url) })
+                    Box(arrangedItem(arranging, e.id)) {
+                        PosterCard(e.name, listOfNotNull(e.logo), e.url in favs, returnFocus.modifier(e.url),
+                            subtitle = e.group.takeIf { group == FAVORITES }, logo = true,
+                            movable = arranging.active, lifted = arranging.held == e.id || arranging.dragged == e.id,
+                            onClick = { returnFocus.open(e.url); onOpen(e, onlyFavorites) },
+                            onLongClick = { if (onlyFavorites) menuFor = e.id else repo.toggleFavorite(e.url) })
+                        if (menuFor == e.id) FavoriteMenu(
+                            onDismiss = { menuFor = null },
+                            onMove = { arranging.start(favorites, e.id, remote) },
+                            onRemove = {
+                                val i = favorites.indexOf(e)
+                                arranging.focusNext = (favorites.getOrNull(i + 1) ?: favorites.getOrNull(i - 1))?.id
+                                repo.toggleFavorite(e.url)
+                            },
+                        )
+                    }
                 }
             } }
         }
@@ -334,14 +381,20 @@ private fun MoviesTab(lib: Library, query: String, onOpen: (Entry) -> Unit) {
     val enabled = titleRepo.apiKey.collectAsState().value != null
     val returnFocus = rememberReturnFocus()
     val browsing = Browsing(if (enabled || !sort.needsKey) sort else SortOrder.PLAYLIST, genre.takeIf { enabled })
-    val filtered = rememberFiltered(lib.movies, query, group, Entry::name, Entry::group)
+    val favorites = remember(lib, favs) { lib.movies.filter { it.url in favs } }
+    val source = if (group == FAVORITES) favorites else lib.movies
+    val filtered = rememberFiltered(source, query, group.takeIf { it != FAVORITES }, Entry::name, Entry::group)
     val items = rememberBrowsed(ContentType.MOVIE, filtered, browsing, Entry::name, titleRepo::query)
     Column {
         GroupChips(lib.movieGroups, group) { group = it }
         BrowseBar(ContentType.MOVIE, browsing) { sort = it.sort; genre = it.genre }
         when {
             items == null -> Unit
-            items.isEmpty() -> EmptyState(if (lib.movies.isEmpty()) "Aucun film dans cette playlist" else "Aucun résultat")
+            items.isEmpty() -> EmptyState(when {
+                lib.movies.isEmpty() -> "Aucun film dans cette playlist"
+                source.isEmpty() -> "Pas encore de favoris.\nFais un appui long sur un film pour l'ajouter."
+                else -> "Aucun résultat"
+            })
             else -> key(browsing.sort, browsing.genre) { PosterGrid(items) {
                 items(items, key = { it.id }) { e ->
                     val info = titles[titleRepo.query(e).key]
@@ -366,14 +419,20 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
     val enabled = titleRepo.apiKey.collectAsState().value != null
     val returnFocus = rememberReturnFocus()
     val browsing = Browsing(if (enabled || !sort.needsKey) sort else SortOrder.PLAYLIST, genre.takeIf { enabled })
-    val filtered = rememberFiltered(lib.series, query, group, Series::name, Series::group)
+    val favorites = remember(lib, favs) { lib.series.filter { seriesKey(it) in favs } }
+    val source = if (group == FAVORITES) favorites else lib.series
+    val filtered = rememberFiltered(source, query, group.takeIf { it != FAVORITES }, Series::name, Series::group)
     val items = rememberBrowsed(ContentType.SERIES, filtered, browsing, Series::name, titleRepo::query)
     Column {
         GroupChips(lib.seriesGroups, group) { group = it }
         BrowseBar(ContentType.SERIES, browsing) { sort = it.sort; genre = it.genre }
         when {
             items == null -> Unit
-            items.isEmpty() -> EmptyState(if (lib.series.isEmpty()) "Aucune série dans cette playlist" else "Aucun résultat")
+            items.isEmpty() -> EmptyState(when {
+                lib.series.isEmpty() -> "Aucune série dans cette playlist"
+                source.isEmpty() -> "Pas encore de favoris.\nFais un appui long sur une série pour l'ajouter."
+                else -> "Aucun résultat"
+            })
             else -> key(browsing.sort, browsing.genre) { PosterGrid(items) {
                 items(items, key = { it.name }) { s ->
                     val info = titles[titleRepo.query(s).key]
@@ -388,80 +447,14 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
     }
 }
 
-@Composable
-private fun FavoritesTab(lib: Library, query: String, onOpenEntry: (Entry) -> Unit, onOpenSeries: (Series) -> Unit) {
-    val repo = LocalContext.current.app.repository
-    val favs by repo.favorites.collectAsState()
-    val titleRepo = LocalContext.current.app.titles
-    val titles by titleRepo.titles.collectAsState()
-    val favEntries = remember(lib, favs) { lib.entries.filter { it.url in favs } }
-    val favSeries = remember(lib, favs) { lib.series.filter { seriesKey(it) in favs } }
-    val entries = rememberFiltered(favEntries, query, null, Entry::name, Entry::group)
-    val series = rememberFiltered(favSeries, query, null, Series::name, Series::group)
-    if (entries == null || series == null) return
-    if (entries.isEmpty() && series.isEmpty()) {
-        EmptyState("Pas encore de favoris.\nFais un appui long sur une chaîne, un film ou une série.")
-        return
-    }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(entries, key = { "e${it.id}" }) { e ->
-            EntryRow(e, true, onClick = { onOpenEntry(e) }, onToggleFav = { repo.toggleFavorite(e.url) },
-                images = posters(if (e.type == ContentType.MOVIE) titles[titleRepo.query(e).key] else null, e.logo))
-        }
-        items(series, key = { "s${it.name}" }) { s ->
-            EntryRow(
-                Entry(-1, s.name, "", s.poster, "Série · ${s.episodes.size} épisodes", ContentType.SERIES),
-                true, onClick = { onOpenSeries(s) }, onToggleFav = { repo.toggleFavorite(seriesKey(s)) },
-                images = posters(titles[titleRepo.query(s).key], s.poster),
-            )
-        }
-    }
-}
-
 // ---------------------------------------------------------------- items
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun EntryRow(
-    e: Entry, favorite: Boolean, onClick: () -> Unit, onToggleFav: () -> Unit, images: List<String> = listOfNotNull(e.logo),
+private fun PosterGrid(
+    shown: List<*>, minWidth: Dp = 110.dp, state: LazyGridState = rememberLazyGridState(), arranging: Arranging? = null,
+    content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
-    // The star is beside the clickable part, not inside: the remote couldn't select it
-    Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-    Row(
-        Modifier.weight(1f).focusFrame(RoundedCornerShape(8.dp), enlarged = 1f)
-            .combinedClickable(onClick = onClick, onLongClick = onToggleFav)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(6.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            var logoOk by remember(images) { mutableStateOf(false) }
-            if (!logoOk) Text(e.name.take(3), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            FirstImage(images, Modifier.fillMaxSize().padding(4.dp), ContentScale.Fit, onSuccess = { logoOk = true })
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text(e.group, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-        IconButton(onClick = onToggleFav) {
-            Icon(
-                if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
-                if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
-                tint = if (favorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PosterGrid(shown: List<*>, minWidth: Dp = 110.dp, content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
-    val state = rememberLazyGridState()
+    val padding = with(LocalDensity.current) { 12.dp.toPx() }
     var selecting by remember { mutableStateOf(false) }
     // The grid follows its first item when the order changes. At the top, show the new first ones instead,
     // unless that would take away the item selected with the remote.
@@ -475,7 +468,9 @@ private fun PosterGrid(shown: List<*>, minWidth: Dp = 110.dp, content: androidx.
         contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxSize().onFocusChanged { selecting = it.hasFocus },
+        userScrollEnabled = arranging?.dragged == null, // the finger moves a channel, not the list
+        modifier = Modifier.fillMaxSize().onFocusChanged { selecting = it.hasFocus }
+            .let { if (arranging != null) it.arrangeByDragging(arranging, Offset(padding, padding)) else it },
         content = content,
     )
 }
@@ -485,13 +480,14 @@ private fun PosterGrid(shown: List<*>, minWidth: Dp = 110.dp, content: androidx.
 fun PosterCard(
     title: String, images: List<String>, favorite: Boolean, modifier: Modifier = Modifier, subtitle: String? = null, rating: Rating? = null,
     logo: Boolean = false, // a channel: wide card, with the whole logo visible
+    movable: Boolean = false, lifted: Boolean = false, // while arranging: selected but not opened, see Arranging
     onClick: () -> Unit, onLongClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    NoFocusVeil { Column(modifier.onFocusChanged { focused = it.isFocused }.remoteClicks(onClick, onLongClick)
-        .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+    NoFocusVeil { Column(modifier.onFocusChanged { focused = it.isFocused }
+        .then(if (movable) Modifier.focusable() else Modifier.remoteClicks(onClick, onLongClick).combinedClickable(onClick = onClick, onLongClick = onLongClick))) {
         Box(
-            Modifier.focusLook(focused, RoundedCornerShape(8.dp), enlarged = 1.06f).fillMaxWidth().aspectRatio(if (logo) 16f / 9f else 2f / 3f).clip(RoundedCornerShape(8.dp))
+            Modifier.focusLook(focused || lifted, RoundedCornerShape(8.dp), enlarged = if (lifted) 1.14f else 1.06f).fillMaxWidth().aspectRatio(if (logo) 16f / 9f else 2f / 3f).clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -504,7 +500,7 @@ fun PosterCard(
                 onSuccess = { imageOk = true })
             if (rating != null) RatingBadge(rating, Modifier.align(Alignment.BottomStart).padding(4.dp))
             if (favorite) {
-                Icon(Icons.Default.Star, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp),
+                Icon(if (movable) Icons.Default.OpenWith else Icons.Default.Star, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp),
                     tint = MaterialTheme.colorScheme.secondary)
             }
         }

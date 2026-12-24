@@ -26,7 +26,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.flaxeo.iptv.app
-import com.flaxeo.iptv.data.ContentType
 import com.flaxeo.iptv.data.LibraryState
 import kotlinx.coroutines.flow.merge
 
@@ -35,10 +34,10 @@ object Routes {
     const val SETUP = "setup"
     const val SERIES = "series/{name}"
     const val MOVIE = "movie/{id}"
-    const val PLAYER = "player/{id}"
+    const val PLAYER = "player/{id}?favorites={favorites}"
     fun series(name: String) = "series/${Uri.encode(name)}"
     fun movie(id: Int) = "movie/$id"
-    fun player(id: Int) = "player/$id"
+    fun player(id: Int, fromFavorites: Boolean = false) = "player/$id?favorites=$fromFavorites"
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -65,9 +64,8 @@ fun AppRoot() {
                     when {
                         showSetup -> SetupScreen(onDone = {})
                         else -> HomeScreen(
-                            onOpenEntry = {
-                                nav.navigate(if (it.type == ContentType.MOVIE) Routes.movie(it.id) else Routes.player(it.id))
-                            },
+                            onOpenChannel = { e, fromFavorites -> nav.navigate(Routes.player(e.id, fromFavorites)) },
+                            onOpenMovie = { nav.navigate(Routes.movie(it.id)) },
                             onOpenSeries = { nav.navigate(Routes.series(it.name)) },
                             onOpenSettings = { nav.navigate(Routes.SETUP) },
                             onOpenRemote = { url ->
@@ -104,9 +102,16 @@ fun AppRoot() {
                 }
                 composable(
                     Routes.PLAYER,
-                    arguments = listOf(navArgument("id") { type = NavType.IntType }),
+                    arguments = listOf(
+                        navArgument("id") { type = NavType.IntType },
+                        navArgument("favorites") { type = NavType.BoolType; defaultValue = false },
+                    ),
                 ) { back ->
-                    PlayerScreen(entryId = back.arguments?.getInt("id") ?: 0, onBack = { nav.popBackStack() })
+                    PlayerScreen(
+                        entryId = back.arguments?.getInt("id") ?: 0,
+                        fromFavorites = back.arguments?.getBoolean("favorites") ?: false,
+                        onBack = { nav.popBackStack() },
+                    )
                 }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
