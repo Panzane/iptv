@@ -14,6 +14,7 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
 - **Lecteur** Media3/ExoPlayer : HLS, MPEG-TS, MP4, MKV ; plein écran paysage ; zapping chaîne précédente/suivante dans la catégorie (ou dans les favoris) ; épisode suivant automatique ; reprise des films/épisodes là où on s'était arrêté ; choix des pistes audio/sous-titres ; son MP2/AC3 décodé par FFmpeg si le téléphone ne sait pas le faire (bibliothèque `media3-ffmpeg-decoder` de Jellyfin, licence GPL-3.0).
 - **Suivi des séries** : épisodes vus cochés tout seuls au générique, sur le téléphone comme sur la TV, et reprise au bon épisode ;
   le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
+- **Replay** : si le fournisseur le propose (Xtream Codes), chaînes concernées, jours disponibles et émissions passées à revoir, avec pause et avance rapide. Sans guide, une tranche par heure.
 - **Android TV** (Shield…) : l'appli apparaît sur l'écran d'accueil et s'utilise entièrement à la télécommande (menu à gauche, cadre blanc autour de la sélection). Pendant une chaîne, haut et bas changent de chaîne, OK affiche les commandes (langue, sous-titres…).
 - **Mises à jour** : l'appli cherche les nouvelles versions sur GitHub à l'ouverture, puis les télécharge et lance leur installation. Recherche manuelle dans les réglages.
 - **Cast** (bouton en haut de chaque écran) :

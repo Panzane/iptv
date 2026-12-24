@@ -20,6 +20,8 @@ data class Entry(
     val referrer: String? = null,
 ) {
     val isLive get() = type == ContentType.LIVE
+    /** A past programme of a channel, not in the playlist: see [ReplayRepository]. */
+    val isReplay get() = id < 0
 }
 
 /** A TV show: episodes grouped by show name, sorted by season/episode. */

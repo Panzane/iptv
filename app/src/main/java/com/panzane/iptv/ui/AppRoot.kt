@@ -34,9 +34,11 @@ object Routes {
     const val SETUP = "setup"
     const val SERIES = "series/{name}"
     const val MOVIE = "movie/{id}"
+    const val REPLAY = "replay/{id}"
     const val PLAYER = "player/{id}?favorites={favorites}"
     fun series(name: String) = "series/${Uri.encode(name)}"
     fun movie(id: Int) = "movie/$id"
+    fun replay(channelId: Int) = "replay/$channelId"
     fun player(id: Int, fromFavorites: Boolean = false) = "player/$id?favorites=$fromFavorites"
 }
 
@@ -67,9 +69,10 @@ fun AppRoot() {
                             onOpenChannel = { e, fromFavorites -> nav.navigate(Routes.player(e.id, fromFavorites)) },
                             onOpenMovie = { nav.navigate(Routes.movie(it.id)) },
                             onOpenSeries = { nav.navigate(Routes.series(it.name)) },
+                            onOpenReplay = { nav.navigate(Routes.replay(it.id)) },
                             onOpenSettings = { nav.navigate(Routes.SETUP) },
                             onOpenRemote = { url ->
-                                repo.library.entryByUrl(url)?.let { nav.navigate(Routes.player(it.id)) }
+                                context.app.entryByUrl(url)?.let { nav.navigate(Routes.player(it.id)) }
                             },
                         )
                     }
@@ -98,6 +101,16 @@ fun AppRoot() {
                         onBack = { nav.popBackStack() },
                         onPlay = { nav.navigate(Routes.player(it.id)) },
                         onOpenMovie = { nav.navigate(Routes.movie(it.id)) },
+                    )
+                }
+                composable(
+                    Routes.REPLAY,
+                    arguments = listOf(navArgument("id") { type = NavType.IntType }),
+                ) { back ->
+                    ReplayScreen(
+                        channelId = back.arguments?.getInt("id") ?: 0,
+                        onBack = { nav.popBackStack() },
+                        onPlay = { nav.navigate(Routes.player(it.id)) },
                     )
                 }
                 composable(

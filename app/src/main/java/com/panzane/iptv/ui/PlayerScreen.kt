@@ -125,7 +125,7 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onBack: () -> Unit) {
     val hub = app.castHub
     val library = repo.library
     var currentId by rememberSaveable { mutableIntStateOf(entryId) }
-    val entry = library.entry(currentId)
+    val entry = library.entry(currentId) ?: app.replay.entry(currentId)
     val connected by hub.connected.collectAsState()
     val remote by hub.remote.collectAsState()
 
@@ -171,7 +171,7 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onBack: () -> Unit) {
 
     fun saveProgress() {
         val url = loadedUrl ?: return
-        val played = library.entryByUrl(url) ?: return
+        val played = app.entryByUrl(url) ?: return
         if (!played.isLive && player.duration != C.TIME_UNSET) {
             repo.saveProgress(played, player.currentPosition, player.duration)
         }
@@ -491,14 +491,14 @@ private fun RemoteControl(
             verticalArrangement = Arrangement.Center,
         ) {
             Box(
-                Modifier.size(width = 220.dp, height = if (entry.type == ContentType.LIVE) 140.dp else 300.dp)
+                Modifier.size(width = 220.dp, height = if (entry.isLive || entry.isReplay) 140.dp else 300.dp)
                     .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.CastConnected, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
                 if (entry.logo != null) {
                     AsyncImage(entry.logo, null, Modifier.fillMaxSize(),
-                        contentScale = if (entry.isLive) ContentScale.Fit else ContentScale.Crop)
+                        contentScale = if (entry.isLive || entry.isReplay) ContentScale.Fit else ContentScale.Crop)
                 }
             }
             Spacer(Modifier.height(24.dp))

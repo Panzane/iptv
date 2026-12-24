@@ -5,7 +5,9 @@ import android.content.Context
 import com.panzane.iptv.cast.CastHub
 import com.panzane.iptv.cast.CastLog
 import com.panzane.iptv.cast.CastProgress
+import com.panzane.iptv.data.Entry
 import com.panzane.iptv.data.PlaylistRepository
+import com.panzane.iptv.data.ReplayRepository
 import com.panzane.iptv.data.TitleRepository
 import com.panzane.iptv.data.Updater
 import com.panzane.iptv.data.isFinished
@@ -31,13 +33,18 @@ class IptvApp : Application() {
     val repository: PlaylistRepository by lazy { PlaylistRepository(this, http) }
     val titles: TitleRepository by lazy { TitleRepository(this, http, repository) }
 
+    val replay: ReplayRepository by lazy { ReplayRepository(this, http, repository) }
+
+    /** From the playlist, or a past programme. */
+    fun entryByUrl(url: String): Entry? = repository.library.entryByUrl(url) ?: replay.entryByUrl(url)
+
     val updater: Updater by lazy { Updater(this, http) }
 
     /** Must first be touched on the main thread (Cast SDK + MediaRouter requirement). */
     val castHub: CastHub by lazy {
         CastHub(this, http).also { hub ->
             val progress = CastProgress(::isFinished) { url, position, duration ->
-                repository.library.entryByUrl(url)?.let { repository.saveProgress(it, position, duration) }
+                entryByUrl(url)?.let { repository.saveProgress(it, position, duration) }
             }
             MainScope().launch { hub.remote.collect(progress::update) }
         }

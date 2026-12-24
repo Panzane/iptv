@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Search
@@ -85,6 +86,7 @@ import com.panzane.iptv.data.Entry
 import com.panzane.iptv.data.Library
 import com.panzane.iptv.data.LibraryState
 import com.panzane.iptv.data.Rating
+import com.panzane.iptv.data.ReplayState
 import com.panzane.iptv.data.Series
 import com.panzane.iptv.data.SortOrder
 import com.panzane.iptv.data.TitleQuery
@@ -99,6 +101,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     LIVE("TV", Icons.Default.Tv),
     MOVIES("Films", Icons.Default.Movie),
     SERIES("Séries", Icons.Default.VideoLibrary),
+    REPLAY("Replay", Icons.Default.History),
 }
 
 /** The favorites, chosen like a category. Not a name a playlist could use for one of its own. */
@@ -112,6 +115,7 @@ fun HomeScreen(
     onOpenChannel: (Entry, fromFavorites: Boolean) -> Unit,
     onOpenMovie: (Entry) -> Unit,
     onOpenSeries: (Series) -> Unit,
+    onOpenReplay: (Entry) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRemote: (String) -> Unit,
 ) {
@@ -191,6 +195,7 @@ fun HomeScreen(
                     Tab.LIVE -> LiveTab(lib, query, onOpenChannel)
                     Tab.MOVIES -> MoviesTab(lib, query, onOpenMovie)
                     Tab.SERIES -> SeriesTab(lib, query, onOpenSeries)
+                    Tab.REPLAY -> ReplayTab(lib, query, onOpenReplay)
                 }
             }
         }
@@ -441,6 +446,47 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
                         subtitle = "${s.seasons.size} saison${if (s.seasons.size > 1) "s" else ""}",
                         onClick = { returnFocus.open(s.name); onOpen(s) }, onLongClick = { repo.toggleFavorite(seriesKey(s)) },
                     )
+                }
+            } }
+        }
+    }
+}
+
+/** The channels whose past programmes can be watched. */
+@Composable
+private fun ReplayTab(lib: Library, query: String, onOpen: (Entry) -> Unit) {
+    val app = LocalContext.current.app
+    val repo = app.repository
+    val state by app.replay.state.collectAsState()
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(lib, attempt) { app.replay.load(lib) }
+    val channels = when (val s = state) {
+        is ReplayState.Ready -> s.channels
+        ReplayState.Loading -> return Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        ReplayState.Unavailable -> return ReplayMessage("Le fournisseur de cette playlist ne propose pas de replay")
+        is ReplayState.Failed -> return ReplayMessage(s.message) { attempt++ }
+    }
+    val favs by repo.favorites.collectAsState()
+    val order by repo.favoriteOrder.collectAsState()
+    var group by rememberSaveable { mutableStateOf<String?>(null) }
+    val returnFocus = rememberReturnFocus()
+    val all = remember(channels) { channels.map { it.entry } }
+    val days = remember(channels) { channels.associate { it.entry.id to it.days } }
+    val favorites = remember(lib, days, favs, order) { lib.favoriteChannels(favs, order).filter { it.id in days } }
+    val groups = remember(all) { all.map { it.group }.distinct() }
+    val source = if (group == FAVORITES) favorites else all
+    val items = rememberFiltered(source, query, group.takeIf { it != FAVORITES }, Entry::name, Entry::group)
+    Column {
+        GroupChips(groups, group) { group = it }
+        when {
+            items == null -> Unit
+            items.isEmpty() -> EmptyState(if (source.isEmpty()) "Aucune chaîne favorite n'a de replay" else "Aucun résultat")
+            else -> key(group) { PosterGrid(items, minWidth = if (isWideScreen()) 150.dp else 110.dp) {
+                items(items, key = { it.id }) { e ->
+                    val kept = days[e.id] ?: 1
+                    PosterCard(e.name, listOfNotNull(e.logo), e.url in favs, returnFocus.modifier(e.url),
+                        subtitle = "$kept jour${if (kept > 1) "s" else ""}", logo = true,
+                        onClick = { returnFocus.open(e.url); onOpen(e) }, onLongClick = { repo.toggleFavorite(e.url) })
                 }
             } }
         }
