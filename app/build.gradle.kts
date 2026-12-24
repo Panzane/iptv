@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.flaxeo.iptv"
+    namespace = "com.panzane.iptv"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.flaxeo.iptv"
+        applicationId = "com.panzane.iptv"
         minSdk = 26
         targetSdk = 35
         versionCode = 6

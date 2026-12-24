@@ -63,7 +63,7 @@ Il doit être signé avec la même clé que les précédents, sinon Android refu
   Les classements de popularité d'IMDb (moviemeter, tvmeter) ne sont pas dans ses fichiers publics, et IMDb interdit de les extraire de son site.
 - « Mieux notés » tient compte du nombre de votes : un 10/10 donné par 5 personnes ne passe pas devant un classique.
 
-## Organisation du code (`app/src/main/java/com/flaxeo/iptv`)
+## Organisation du code (`app/src/main/java/com/panzane/iptv`)
 - `data/M3uParser.kt` — parseur M3U en streaming + classification live/film/série
 - `data/Models.kt` — `Entry`, `Series`, `Library`
 - `data/PlaylistRepository.kt` — téléchargement/import, cache local, favoris, positions de reprise
