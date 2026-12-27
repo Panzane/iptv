@@ -142,9 +142,13 @@ private fun TypeCode(onClose: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Sur l'autre appareil, ouvre les réglages et choisis « Afficher un code » ou « Ajouter un appareil ».")
-                OutlinedTextField(typed, { typed = it }, label = { Text("Code") }, singleLine = true, enabled = !busy,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false))
-                if (withAddress) OutlinedTextField(address, { address = it }, label = { Text("Adresse affichée sous le code") }, singleLine = true, enabled = !busy)
+                RemoteField { readOnly, modifier ->
+                    OutlinedTextField(typed, { typed = it }, modifier, label = { Text("Code") }, singleLine = true, enabled = !busy, readOnly = readOnly,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false))
+                }
+                if (withAddress) RemoteField { readOnly, modifier ->
+                    OutlinedTextField(address, { address = it }, modifier, label = { Text("Adresse affichée sous le code") }, singleLine = true, enabled = !busy, readOnly = readOnly)
+                }
                 if (busy) CircularProgressIndicator(Modifier.size(24.dp))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }

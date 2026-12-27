@@ -55,6 +55,7 @@ import com.panzane.iptv.app
 import com.panzane.iptv.data.LibraryState
 import kotlinx.coroutines.launch
 
+/** The playlist: the first screen as long as there is none ([onBack] is null), then a page of the settings. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
@@ -69,7 +70,9 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
     var user by rememberSaveable { mutableStateOf("") }
     var pass by rememberSaveable { mutableStateOf("") }
     var hls by rememberSaveable { mutableStateOf(true) }
+    var changing by rememberSaveable { mutableStateOf(false) }
     val loading = state is LibraryState.Loading
+    val current = repo.sourceLabel?.takeIf { onBack != null && (state is LibraryState.Ready || loading) }
 
     LaunchedEffect(state, submitted) {
         if (submitted && state is LibraryState.Ready) {
@@ -90,7 +93,7 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Playlist IPTV") },
+                title = { Text("Playlist") },
                 navigationIcon = {
                     if (onBack != null) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour")
@@ -100,23 +103,18 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
         },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
+            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).firstFocus(current == null).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            val current = repo.sourceLabel
-            if (current != null && state is LibraryState.Ready) {
-                val lib = (state as LibraryState.Ready).library
+            if (current != null) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Playlist actuelle", style = MaterialTheme.typography.titleSmall)
                         Text(current, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                        Text(
-                            "${lib.live.size} chaînes · ${lib.movies.size} films · ${lib.series.size} séries",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                        (state as? LibraryState.Ready)?.library?.let { Text(it.summary(), style = MaterialTheme.typography.bodyMedium) }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (repo.sourceUrl != null) {
-                                TextButton(onClick = { scope.launch { context.app.replay.forget(); repo.refresh() } }) {
+                                TextButton(onClick = { if (!loading) scope.launch { context.app.replay.forget(); repo.refresh() } }) {
                                     Icon(Icons.Default.Refresh, null); Spacer(Modifier.padding(4.dp)); Text("Actualiser")
                                 }
                             }
@@ -126,6 +124,7 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
                         }
                     }
                 }
+                TextButton(onClick = { changing = !changing }) { Text(if (changing) "Garder cette playlist" else "Changer de playlist") }
             } else {
                 Text(
                     "Ajoute ta playlist M3U : les chaînes TV, films et séries sont triés automatiquement.",
@@ -133,62 +132,61 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
                 )
             }
 
-            if (state is LibraryState.Ready) SyncSettings()
-            if (state is LibraryState.Ready) FavoritesSettings()
-            if (state is LibraryState.Ready) TitleSettings()
-
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it.trim() },
-                label = { Text("URL de la playlist M3U") },
-                placeholder = { Text("http://…/get.php?username=…") },
-                leadingIcon = { Icon(Icons.Default.Link, null) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
-                onClick = { submitted = true; scope.launch { repo.importFromUrl(url) } },
-                enabled = !loading && (url.startsWith("http://") || url.startsWith("https://")),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Charger depuis l'URL") }
-
-            TextButton(onClick = { showXtream = !showXtream }) {
-                Text(if (showXtream) "Masquer les identifiants Xtream Codes" else "J'ai un serveur + identifiant + mot de passe")
-            }
-            if (showXtream) {
-                OutlinedTextField(server, { server = it.trim() }, label = { Text("Serveur (http://hote:port)") },
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(user, { user = it.trim() }, label = { Text("Identifiant") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(pass, { pass = it.trim() }, label = { Text("Mot de passe") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Format du direct :")
-                    FilterChip(selected = hls, onClick = { hls = true }, label = { Text("HLS (conseillé pour Chromecast)") })
-                    FilterChip(selected = !hls, onClick = { hls = false }, label = { Text("TS") })
-                }
+            if (current == null || changing) {
+                RemoteField { readOnly, modifier -> OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it.trim() },
+                    label = { Text("URL de la playlist M3U") },
+                    placeholder = { Text("http://…/get.php?username=…") },
+                    leadingIcon = { Icon(Icons.Default.Link, null) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    readOnly = readOnly,
+                    modifier = modifier.fillMaxWidth(),
+                ) }
                 Button(
-                    onClick = {
-                        val base = server.trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
-                        url = "$base/get.php?username=${Uri.encode(user)}&password=${Uri.encode(pass)}" +
-                            "&type=m3u_plus&output=${if (hls) "m3u8" else "ts"}"
-                        submitted = true
-                        scope.launch { repo.importFromUrl(url) }
-                    },
-                    enabled = !loading && server.isNotBlank() && user.isNotBlank() && pass.isNotBlank(),
+                    onClick = { submitted = true; scope.launch { repo.importFromUrl(url) } },
+                    enabled = !loading && (url.startsWith("http://") || url.startsWith("https://")),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Se connecter") }
-            }
+                ) { Text("Charger depuis l'URL") }
 
-            HorizontalDivider()
-            OutlinedButton(
-                onClick = { picker.launch(arrayOf("*/*")) },
-                enabled = !loading,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.padding(4.dp)); Text("Choisir un fichier .m3u sur le téléphone")
+                TextButton(onClick = { showXtream = !showXtream }) {
+                    Text(if (showXtream) "Masquer les identifiants Xtream Codes" else "J'ai un serveur + identifiant + mot de passe")
+                }
+                if (showXtream) {
+                    RemoteField { readOnly, modifier -> OutlinedTextField(server, { server = it.trim() }, label = { Text("Serveur (http://hote:port)") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        readOnly = readOnly, modifier = modifier.fillMaxWidth()) }
+                    RemoteField { readOnly, modifier -> OutlinedTextField(user, { user = it.trim() }, label = { Text("Identifiant") }, singleLine = true,
+                        readOnly = readOnly, modifier = modifier.fillMaxWidth()) }
+                    RemoteField { readOnly, modifier -> OutlinedTextField(pass, { pass = it.trim() }, label = { Text("Mot de passe") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), readOnly = readOnly, modifier = modifier.fillMaxWidth()) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Format du direct :")
+                        FilterChip(selected = hls, onClick = { hls = true }, label = { Text("HLS (conseillé pour Chromecast)") })
+                        FilterChip(selected = !hls, onClick = { hls = false }, label = { Text("TS") })
+                    }
+                    Button(
+                        onClick = {
+                            val base = server.trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
+                            url = "$base/get.php?username=${Uri.encode(user)}&password=${Uri.encode(pass)}" +
+                                "&type=m3u_plus&output=${if (hls) "m3u8" else "ts"}"
+                            submitted = true
+                            scope.launch { repo.importFromUrl(url) }
+                        },
+                        enabled = !loading && server.isNotBlank() && user.isNotBlank() && pass.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Se connecter") }
+                }
+
+                HorizontalDivider()
+                OutlinedButton(
+                    onClick = { picker.launch(arrayOf("*/*")) },
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.padding(4.dp)); Text("Choisir un fichier .m3u sur le téléphone")
+                }
             }
 
             when (val s = state) {
@@ -198,7 +196,7 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
                 is LibraryState.Error -> Text(s.message, color = MaterialTheme.colorScheme.error)
                 else -> Unit
             }
-            UpdateSettings()
+            if (onBack == null) UpdateSettings()
             Spacer(Modifier.height(24.dp))
         }
     }

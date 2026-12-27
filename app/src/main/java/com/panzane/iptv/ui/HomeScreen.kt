@@ -176,7 +176,7 @@ fun HomeScreen(
                         Icon(if (searching) Icons.Default.Close else Icons.Default.Search, "Rechercher")
                     }
                     CastButton()
-                    IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "Playlist") }
+                    IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "Réglages") }
                     val profile by app.profiles.current.collectAsState()
                     IconButton(onClick = onChooseProfile, Modifier.semantics { contentDescription = "Profil : ${profile.name}" }) {
                         AvatarImage(avatar(profile.avatar), Modifier.size(30.dp))

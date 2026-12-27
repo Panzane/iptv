@@ -1,6 +1,10 @@
 package com.panzane.iptv.ui
 
 import android.view.KeyEvent
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.foundation.focusGroup
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -98,6 +102,49 @@ object MarginAroundFocus : BringIntoViewSpec {
             else -> 0f
         }
     }
+}
+
+/**
+ * A text field the remote can go past: the keyboard only opens with OK, not as soon as the field is selected.
+ * [field] gets whether it is read only, and what to add to its modifier.
+ */
+@Composable
+fun RemoteField(field: @Composable (readOnly: Boolean, modifier: Modifier) -> Unit) {
+    val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var editing by remember { mutableStateOf(false) }
+    var touched by remember { mutableStateOf(false) }
+    if (editing) LaunchedEffect(Unit) { keyboard?.show() }
+    val modifier = Modifier
+        // Typing on a keyboard doesn't make a field that was touched read only
+        .onFocusChanged { if (!it.hasFocus) { editing = false; touched = false } else if (!remote) touched = true }
+        .onPreviewKeyEvent { event ->
+            val key = event.nativeKeyEvent
+            val direction = when (key.keyCode) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> FocusDirection.Down
+                KeyEvent.KEYCODE_DPAD_UP -> FocusDirection.Up
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (editing || touched) return@onPreviewKeyEvent false
+                    if (key.action == KeyEvent.ACTION_UP) editing = true
+                    return@onPreviewKeyEvent true
+                }
+                else -> return@onPreviewKeyEvent false
+            }
+            // Some remotes are taken for a keyboard, whose arrows stay in the field
+            if (key.action == KeyEvent.ACTION_DOWN) focus.moveFocus(direction)
+            true
+        }
+    field(remote && !editing && !touched, modifier)
+}
+
+/** For a page: selects the first thing in it when it opens with the remote, and each time [key] changes. */
+@Composable
+fun Modifier.firstFocus(key: Any? = Unit): Modifier {
+    val requester = remember { FocusRequester() }
+    val input = LocalInputModeManager.current
+    LaunchedEffect(key) { if (input.inputMode == InputMode.Keyboard) runCatching { requester.requestFocus() } }
+    return focusRequester(requester).focusGroup()
 }
 
 /** Selects again the item that was opened, when coming back to the list with the remote. */

@@ -87,6 +87,7 @@ Il doit être signé avec la même clé que les précédents, sinon Android refu
 - `cast/StreamRelay.kt`, `cast/RelayService.kt` — relais HTTP téléphone → TV, et service qui le garde actif écran éteint
 - `cast/Tracks.kt` — lecture et choix des pistes audio/sous-titres dans les flux relayés (MKV, MP4, MPEG-TS)
 - `cast/Dlna.kt` — découverte SSDP et client SOAP AVTransport/RenderingControl
+- `ui/SettingsScreen.kt` — menu des réglages, une page par sujet
 - `ui/RemoteUi.kt` — navigation à la télécommande : cadre de sélection, défilement, retour au dernier élément ouvert
 - `ui/` — écrans Compose (configuration, accueil à onglets, film, série, lecteur/télécommande, bouton de cast)
 

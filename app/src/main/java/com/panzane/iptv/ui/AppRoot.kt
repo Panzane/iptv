@@ -37,11 +37,13 @@ import kotlinx.coroutines.flow.merge
 
 object Routes {
     const val HOME = "home"
-    const val SETUP = "setup"
+    const val SETTINGS = "settings"
+    const val SETTINGS_PAGE = "settings/{page}"
     const val SERIES = "series/{name}"
     const val MOVIE = "movie/{id}"
     const val REPLAY = "replay/{id}"
     const val PLAYER = "player/{id}?favorites={favorites}"
+    fun settings(page: SettingsPage) = "settings/${page.name}"
     fun series(name: String) = "series/${Uri.encode(name)}"
     fun movie(id: Int) = "movie/$id"
     fun replay(channelId: Int) = "replay/$channelId"
@@ -101,7 +103,7 @@ private fun AppScreens(onChooseProfile: () -> Unit) {
                             onOpenSeries = { nav.navigate(Routes.series(it.name)) },
                             onOpenReplay = { nav.navigate(Routes.replay(it.id)) },
                             onChooseProfile = onChooseProfile,
-                            onOpenSettings = { nav.navigate(Routes.SETUP) },
+                            onOpenSettings = { nav.navigate(Routes.SETTINGS) },
                             onOpenRemote = { url ->
                                 context.app.entryByUrl(url)?.let { nav.navigate(Routes.player(it.id)) }
                             },
@@ -109,8 +111,15 @@ private fun AppScreens(onChooseProfile: () -> Unit) {
                     }
                     UpdateDialog()
                 }
-                composable(Routes.SETUP) {
-                    SetupScreen(onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })
+                composable(Routes.SETTINGS) {
+                    SettingsScreen(onOpen = { nav.navigate(Routes.settings(it)) }, onBack = { nav.popBackStack() })
+                }
+                composable(Routes.SETTINGS_PAGE) { back ->
+                    SettingsPageScreen(
+                        SettingsPage.valueOf(back.arguments?.getString("page")!!),
+                        onBack = { nav.popBackStack() },
+                        onPlaylistLoaded = { nav.popBackStack(Routes.HOME, inclusive = false) },
+                    )
                 }
                 composable(
                     Routes.SERIES,

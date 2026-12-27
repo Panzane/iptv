@@ -135,9 +135,11 @@ fun TitleSettings() {
                 TextButton(onClick = { runCatching { links.openUri("https://www.themoviedb.org/settings/api") } }) {
                     Text("Obtenir une clé sur themoviedb.org")
                 }
-                OutlinedTextField(input, { input = it.trim(); error = null }, label = { Text("Clé d'API ou jeton TMDB") },
-                    singleLine = true, isError = error != null, supportingText = error?.let { { Text(it) } },
-                    modifier = Modifier.fillMaxWidth())
+                RemoteField { readOnly, modifier ->
+                    OutlinedTextField(input, { input = it.trim(); error = null }, label = { Text("Clé d'API ou jeton TMDB") },
+                        singleLine = true, isError = error != null, supportingText = error?.let { { Text(it) } },
+                        readOnly = readOnly, modifier = modifier.fillMaxWidth())
+                }
                 Button(
                     onClick = {
                         checking = true
