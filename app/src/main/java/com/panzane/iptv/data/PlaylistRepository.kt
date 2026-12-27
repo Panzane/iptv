@@ -18,12 +18,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 sealed interface LibraryState {
@@ -35,14 +35,11 @@ sealed interface LibraryState {
 
 /**
  * Keeps a local copy of the playlist (downloaded from a URL or imported from a file),
- * parses it, and stores favourites and VOD resume positions.
+ * parses it, and gives the favourites and progress of the current profile.
  */
-class PlaylistRepository(private val context: Context, private val http: OkHttpClient) {
+class PlaylistRepository(private val context: Context, private val http: OkHttpClient, private val profiles: ProfileRepository) {
 
     private val prefs = context.getSharedPreferences("iptv", Context.MODE_PRIVATE)
-    private val resumePrefs = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
-    private val watchedPrefs = context.getSharedPreferences("watched", Context.MODE_PRIVATE)
-    private val playedPrefs = context.getSharedPreferences("played", Context.MODE_PRIVATE)
     private val cacheFile = File(context.filesDir, "playlist.m3u")
 
     private val _state = MutableStateFlow<LibraryState>(
@@ -53,24 +50,6 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     /** One-shot error messages (failed refresh while a playlist is already loaded). */
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages
-
-    private val _favorites = MutableStateFlow(prefs.getStringSet(KEY_FAVS, emptySet())!!.toSet())
-    val favorites: StateFlow<Set<String>> = _favorites.asStateFlow()
-
-    private val _favoriteOrder = MutableStateFlow(prefs.getString(KEY_FAVS_ORDER, null)?.split('\n').orEmpty())
-    /** URLs of the favorite channels as arranged by the user: see [favoriteChannels]. */
-    val favoriteOrder: StateFlow<List<String>> = _favoriteOrder.asStateFlow()
-
-    private val _watched = MutableStateFlow(watchedPrefs.all.keys.toSet())
-    /** URLs of the episodes watched to the end. */
-    val watched: StateFlow<Set<String>> = _watched.asStateFlow()
-
-    private val _played = MutableStateFlow(
-        // Those from before the times were kept have none: they come last
-        (resumePrefs.all.keys + watchedPrefs.all.keys).associateWith { playedPrefs.getLong(it, 0L) }
-    )
-    /** When each movie or episode started or watched was last played, by URL; [DISMISSED] once off the lists. */
-    val played: StateFlow<Map<String, Long>> = _played.asStateFlow()
 
     val hasCachedPlaylist: Boolean get() = cacheFile.exists()
 
@@ -247,62 +226,26 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
         }
     }
 
-    // --- Favourites (keyed by URL so they survive a playlist refresh) ---
+    // --- Favourites and progress of the current profile: the screens are created again when it changes ---
 
-    fun toggleFavorite(key: String) {
-        if (library.live.any { it.url == key }) {
-            // A new favorite goes last, after those that were never placed
-            val others = library.favoriteChannels(_favorites.value, _favoriteOrder.value).map { it.url } - key
-            saveFavoriteOrder(mergeOrder(others, _favoriteOrder.value - key) + if (key in _favorites.value) emptyList() else listOf(key))
-        }
-        _favorites.update { if (key in it) it - key else it + key }
-        prefs.edit().putStringSet(KEY_FAVS, _favorites.value).apply()
-    }
+    private val users = ConcurrentHashMap<Int, UserData>()
+    val user: UserData get() = userOf(profiles.current.value)
+    private fun userOf(profile: Profile) = users.computeIfAbsent(profile.id) { UserData(context, it) { library } }
 
-    fun arrangeFavorites(channels: List<Entry>) = saveFavoriteOrder(mergeOrder(channels.map { it.url }, _favoriteOrder.value))
+    val favorites get() = user.favorites
+    val favoriteOrder get() = user.favoriteOrder
+    val watched get() = user.watched
+    val played get() = user.played
+    fun toggleFavorite(key: String) = user.toggleFavorite(key)
+    fun arrangeFavorites(channels: List<Entry>) = user.arrangeFavorites(channels)
+    fun resumePosition(url: String): Long = user.resumePosition(url)
+    fun saveProgress(entry: Entry, positionMs: Long, durationMs: Long) = user.saveProgress(entry, positionMs, durationMs)
+    fun setWatched(episodes: List<Entry>, watched: Boolean) = user.setWatched(episodes, watched)
+    fun dismiss(entries: List<Entry>) = user.dismiss(entries)
 
-    private fun saveFavoriteOrder(order: List<String>) {
-        _favoriteOrder.value = order
-        prefs.edit().putString(KEY_FAVS_ORDER, order.joinToString("\n").ifEmpty { null }).apply()
-    }
-
-    // --- Resume positions for movies / episodes ---
-
-    fun resumePosition(url: String): Long = resumePrefs.getLong(url, 0L)
-
-    /** Remembers where [entry] was stopped or, for an episode played to the end, that it was watched. */
-    fun saveProgress(entry: Entry, positionMs: Long, durationMs: Long) {
-        val finished = isFinished(positionMs, durationMs)
-        val stopped = positionMs >= 10_000 && !finished
-        if (stopped) resumePrefs.edit().putLong(entry.url, positionMs).apply()
-        else resumePrefs.edit().remove(entry.url).apply()
-        if (finished && entry.type == ContentType.SERIES && entry.url !in _watched.value) setWatched(listOf(entry), true)
-        else setPlayed(listOf(entry.url), if (stopped || entry.url in _watched.value) System.currentTimeMillis() else null)
-    }
-
-    // --- Watched episodes (by URL, like favourites) ---
-
-    fun setWatched(episodes: List<Entry>, watched: Boolean) {
-        val urls = episodes.map { it.url }
-        resumePrefs.edit().apply { urls.forEach(::remove) }.apply()
-        watchedPrefs.edit().apply { urls.forEach { if (watched) putBoolean(it, true) else remove(it) } }.apply()
-        _watched.update { if (watched) it + urls else it - urls.toSet() }
-        setPlayed(urls, if (watched) System.currentTimeMillis() else null)
-    }
-
-    // --- Titles in progress ---
-
-    /** Takes a movie, or the episodes of a show, off the "En cours de lecture" list. Where they were stopped is kept. */
-    fun dismiss(entries: List<Entry>) = setPlayed(entries.map { it.url }.filter { it in _played.value }, DISMISSED)
-
-    /** [time] is null for what is neither started nor watched any more. */
-    private fun setPlayed(urls: List<String>, time: Long?) {
-        val all = _played.value
-        if (time == null && urls.none { it in all }) return
-        // The TV reports its position all the time: once at the head of the list, there is nothing to change
-        if (time != null && time != DISMISSED && urls.size == 1 && (all[urls[0]] ?: 0) > 0 && all[urls[0]] == all.values.max()) return
-        playedPrefs.edit().apply { urls.forEach { if (time != null) putLong(it, time) else remove(it) } }.apply()
-        _played.update { if (time != null) it + urls.associateWith { time } else it - urls.toSet() }
+    /** Deletes a profile with its favourites and progress. */
+    fun removeProfile(profile: Profile) {
+        if (profiles.remove(profile)) userOf(profile).clear()
     }
 
     companion object {
@@ -311,7 +254,5 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
         private const val RETRY_MS = 3600_000L
         private const val KEY_URL = "source_url"
         private const val KEY_LABEL = "source_label"
-        private const val KEY_FAVS = "favorites"
-        private const val KEY_FAVS_ORDER = "favorites_order"
     }
 }

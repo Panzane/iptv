@@ -7,6 +7,7 @@ import com.panzane.iptv.cast.CastLog
 import com.panzane.iptv.cast.CastProgress
 import com.panzane.iptv.data.Entry
 import com.panzane.iptv.data.PlaylistRepository
+import com.panzane.iptv.data.ProfileRepository
 import com.panzane.iptv.data.ReplayRepository
 import com.panzane.iptv.data.TitleRepository
 import com.panzane.iptv.data.Updater
@@ -30,7 +31,8 @@ class IptvApp : Application() {
             .followSslRedirects(true)
             .build()
     }
-    val repository: PlaylistRepository by lazy { PlaylistRepository(this, http) }
+    val repository: PlaylistRepository by lazy { PlaylistRepository(this, http, profiles) }
+    val profiles: ProfileRepository by lazy { ProfileRepository(this) }
     val titles: TitleRepository by lazy { TitleRepository(this, http, repository) }
 
     val replay: ReplayRepository by lazy { ReplayRepository(this, http, repository) }
@@ -43,10 +45,21 @@ class IptvApp : Application() {
     /** Must first be touched on the main thread (Cast SDK + MediaRouter requirement). */
     val castHub: CastHub by lazy {
         CastHub(this, http).also { hub ->
+            // For the profile that started it, even if another one is chosen meanwhile
+            var playing: String? = null
+            var viewer = repository.user
             val progress = CastProgress(::isFinished) { url, position, duration ->
-                entryByUrl(url)?.let { repository.saveProgress(it, position, duration) }
+                entryByUrl(url)?.let { viewer.saveProgress(it, position, duration) }
             }
-            MainScope().launch { hub.remote.collect(progress::update) }
+            MainScope().launch {
+                hub.remote.collect {
+                    if (it.entryUrl != playing) {
+                        playing = it.entryUrl
+                        viewer = repository.user
+                    }
+                    progress.update(it)
+                }
+            }
         }
     }
 }

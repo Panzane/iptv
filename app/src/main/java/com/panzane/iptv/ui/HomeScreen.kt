@@ -82,6 +82,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -128,6 +130,7 @@ fun HomeScreen(
     onOpenMovie: (Entry) -> Unit,
     onOpenSeries: (Series) -> Unit,
     onOpenReplay: (Entry) -> Unit,
+    onChooseProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRemote: (String) -> Unit,
 ) {
@@ -175,6 +178,10 @@ fun HomeScreen(
                     }
                     CastButton()
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "Playlist") }
+                    val profile by app.profiles.current.collectAsState()
+                    IconButton(onClick = onChooseProfile, Modifier.semantics { contentDescription = "Profil : ${profile.name}" }) {
+                        AvatarImage(avatar(profile.avatar), Modifier.size(30.dp))
+                    }
                 },
             )
         },
