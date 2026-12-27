@@ -8,7 +8,7 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
 - **Tri automatique** en 3 onglets : TV en direct, Films, Séries.
   - Xtream (`/movie/…`, `/series/…`), `group-title` (VOD, Films, Séries…), motif `S01E02` / `1x02`, extension (`.mp4`, `.mkv`…).
   - Les épisodes sont regroupés par série puis par saison.
-- Filtre par catégorie (`group-title`), recherche (sans accents), favoris (étoile, ou appui long sur une affiche) rangés dans leur propre catégorie, en tête de chaque onglet.
+- Filtre par catégorie (`group-title`), recherche (sans tenir compte des accents ni de la ponctuation : « spiderman » trouve « Spider-Man »), favoris (étoile, ou appui long sur une affiche) rangés dans leur propre catégorie, en tête de chaque onglet.
   Appui long sur une chaîne favorite, puis « Déplacer », pour changer leur ordre (au doigt, ou avec les flèches de la télécommande) ; le zapping le suit.
 - **Notes et descriptions** (facultatif) : note IMDb, description en français, genre, année et durée des films et séries ;
   tri par popularité du moment (par défaut), note, année ou nom, filtre par genre. Les versions publiées contiennent déjà la clé TMDB nécessaire ; sinon, en saisir une (gratuite) dans les réglages (roue dentée).

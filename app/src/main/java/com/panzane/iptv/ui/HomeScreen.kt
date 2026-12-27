@@ -93,13 +93,14 @@ import com.panzane.iptv.data.Library
 import com.panzane.iptv.data.LibraryState
 import com.panzane.iptv.data.Rating
 import com.panzane.iptv.data.ReplayState
+import com.panzane.iptv.data.SearchKey
+import com.panzane.iptv.data.SearchText
 import com.panzane.iptv.data.Series
 import com.panzane.iptv.data.SortOrder
 import com.panzane.iptv.data.TitleQuery
 import com.panzane.iptv.data.favoriteChannels
 import com.panzane.iptv.data.moviesInProgress
 import com.panzane.iptv.data.nextEpisode
-import com.panzane.iptv.data.normalize
 import com.panzane.iptv.data.seriesInProgress
 import com.panzane.iptv.data.sortedByOrder
 import kotlinx.coroutines.Dispatchers
@@ -221,11 +222,12 @@ fun HomeScreen(
 fun <T> rememberFiltered(
     source: List<T>, query: String, group: String?, name: (T) -> String, groupOf: (T) -> String,
 ): List<T>? {
+    val keys = remember(source) { lazy { source.map { SearchKey(name(it)) } } } // only once something is searched
     val result by produceState<List<T>?>(null, source, query, group) {
         if (query.isNotEmpty()) delay(200) // debounce typing
         value = withContext(Dispatchers.Default) {
-            val q = normalize(query.trim())
-            source.filter { (group == null || groupOf(it) == group) && (q.isEmpty() || normalize(name(it)).contains(q)) }
+            val search = query.takeIf { it.isNotBlank() }?.let(::SearchText)
+            source.filterIndexed { i, it -> (group == null || groupOf(it) == group) && (search == null || keys.value[i].matches(search)) }
         }
     }
     return result
