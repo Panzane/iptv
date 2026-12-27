@@ -230,7 +230,10 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
 
     private val users = ConcurrentHashMap<Int, UserData>()
     val user: UserData get() = userOf(profiles.current.value)
-    private fun userOf(profile: Profile) = users.computeIfAbsent(profile.id) { UserData(context, it) { library } }
+    fun userOf(profile: Profile) = userOf(profile.id)
+    fun userOf(profileId: Int): UserData = users.computeIfAbsent(profileId) { UserData(context, it, { library }, { changes }) }
+    /** Set when the devices are kept in sync. */
+    @Volatile var changes: ChangeLog? = null
 
     val favorites get() = user.favorites
     val favoriteOrder get() = user.favoriteOrder

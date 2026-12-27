@@ -34,6 +34,7 @@ fun MovieScreen(entryId: Int, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOpe
     val app = LocalContext.current.app
     val repo = app.repository
     val favs by repo.favorites.collectAsState()
+    val played by repo.played.collectAsState()
     val entry = repo.library.entry(entryId)
     val info = rememberTitleInfo(entry?.let(app.titles::query))
     val titles by app.titles.titles.collectAsState()
@@ -50,7 +51,7 @@ fun MovieScreen(entryId: Int, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOpe
             Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = padding.calculateBottomPadding() + 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            val resume = repo.resumePosition(entry.url)
+            val resume = remember(played[entry.url]) { repo.resumePosition(entry.url) } // may come from another device
             TitleHeader(
                 name = app.titles.query(entry).names.first(), info = info, playlistImage = entry.logo, placeholder = Icons.Default.Movie,
                 // Tells the language and quality, and shows a wrong match

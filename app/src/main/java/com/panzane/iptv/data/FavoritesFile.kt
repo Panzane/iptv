@@ -19,7 +19,7 @@ class ExportedFavorites(val json: String, val count: Int, /** Not in the current
 class ImportedFavorites(val keys: List<String>, val missing: List<String>)
 
 /** Xtream Codes number of a channel or movie: stays the same with another account. Anything else could be a password. */
-private fun streamNumber(url: String): String? =
+fun streamNumber(url: String): String? =
     url.substringBefore('?').substringAfterLast('/').substringBefore('.').takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
 
 fun Library.exportFavorites(favorites: Set<String>, order: List<String>): ExportedFavorites {

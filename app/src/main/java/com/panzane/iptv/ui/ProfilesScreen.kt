@@ -215,7 +215,8 @@ private fun ProfileEditor(
     if (confirming && onDelete != null) AlertDialog(
         onDismissRequest = { confirming = false },
         title = { Text("Supprimer « ${profile?.name} » ?") },
-        text = { Text("Ses favoris et sa progression dans les films et les séries seront effacés.") },
+        text = { Text("Ses favoris et sa progression dans les films et les séries seront effacés" +
+            if (LocalContext.current.app.sync.status.value.inGroup) ", sur tous les appareils synchronisés." else ".") },
         confirmButton = { TextButton(onClick = { confirming = false; onDelete() }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirming = false }) { Text("Annuler") } },
     )

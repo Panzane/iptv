@@ -15,6 +15,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        app.sync
         app.castHub // initialise the Cast SDK on the main thread
         lifecycleScope.launch { app.repository.loadCached() }
         setContent {
@@ -25,6 +26,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.updater.checkIfDue()
+        app.sync.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        app.sync.stop()
     }
 
     /** Sees the keys (TV remote) before the screen does; returns true to keep them. */

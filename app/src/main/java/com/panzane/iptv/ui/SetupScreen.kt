@@ -133,6 +133,7 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
                 )
             }
 
+            if (state is LibraryState.Ready) SyncSettings()
             if (state is LibraryState.Ready) FavoritesSettings()
             if (state is LibraryState.Ready) TitleSettings()
 

@@ -34,11 +34,13 @@ class ProfileRepository(context: Context) {
         prefs.edit().putInt(KEY_CURRENT, profile.id).apply()
     }
 
-    fun add(name: String, avatar: Int) {
+    /** Returns its id. */
+    fun add(name: String, avatar: Int): Int {
         // Never the id of a deleted profile
         val id = maxOf(prefs.getInt(KEY_LAST_ID, FIRST_ID), _all.value.maxOf { it.id }) + 1
         prefs.edit().putInt(KEY_LAST_ID, id).apply()
         save(_all.value + Profile(id, name, avatar))
+        return id
     }
 
     fun update(profile: Profile) {

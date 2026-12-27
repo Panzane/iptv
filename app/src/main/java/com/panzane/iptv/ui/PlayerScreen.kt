@@ -107,6 +107,7 @@ import com.panzane.iptv.data.Entry
 import com.panzane.iptv.data.NowNext
 import com.panzane.iptv.data.PlaylistRepository
 import com.panzane.iptv.data.favoriteChannels
+import com.panzane.iptv.data.isFinished
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -275,6 +276,14 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry) -> Uni
         if (start > 0) Toast.makeText(context, "Reprise à ${formatDuration(start)}", Toast.LENGTH_SHORT).show()
     }
 
+    // For the other devices, which may take over before the player is left here
+    LaunchedEffect(entry.id, isCasting) {
+        while (!isCasting && !entry.isLive) {
+            delay(SAVE_EVERY_MS)
+            if (player.isPlaying && !isFinished(player.currentPosition, player.duration)) saveProgress()
+        }
+    }
+
     // What is on this channel, until the programme changes
     val onAir by produceState<NowNext?>(null, entry.id) {
         value = null
@@ -322,6 +331,7 @@ private val ARROWS_AND_OK = setOf(
     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
 )
 private val LEFT_AND_RIGHT = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+private const val SAVE_EVERY_MS = 30_000L
 private const val CHANNEL_NAME_MS = 4_000L
 private val MEDIA_KEYS = setOf(
     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,

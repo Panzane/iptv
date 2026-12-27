@@ -12,6 +12,7 @@ import com.panzane.iptv.data.ReplayRepository
 import com.panzane.iptv.data.TitleRepository
 import com.panzane.iptv.data.Updater
 import com.panzane.iptv.data.isFinished
+import com.panzane.iptv.sync.SyncManager
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -39,6 +40,9 @@ class IptvApp : Application() {
 
     /** From the playlist, or a past programme. */
     fun entryByUrl(url: String): Entry? = repository.library.entryByUrl(url) ?: replay.entryByUrl(url)
+
+    /** Must be created before anything is played, to know what is. */
+    val sync: SyncManager by lazy { SyncManager(this, repository, profiles) }
 
     val updater: Updater by lazy { Updater(this, http) }
 
