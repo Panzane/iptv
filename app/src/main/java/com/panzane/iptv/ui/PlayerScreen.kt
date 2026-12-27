@@ -9,7 +9,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -308,6 +307,7 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry) -> Uni
             onPrevious = { previous?.let { currentId = it.id } },
             onNext = { next?.let { currentId = it.id } },
             onRetry = { error = null; player.prepare(); player.play() },
+            onBack = onBack,
         )
     }
 }
@@ -348,17 +348,21 @@ private fun LocalPlayer(
     player: ExoPlayer, entry: Entry, onAir: NowNext?, error: String?,
     channels: List<Entry>, onChannel: (Entry) -> Unit,
     hasPrevious: Boolean, hasNext: Boolean,
-    onPrevious: () -> Unit, onNext: () -> Unit, onRetry: () -> Unit,
+    onPrevious: () -> Unit, onNext: () -> Unit, onRetry: () -> Unit, onBack: () -> Unit,
 ) {
     // A channel watched with a remote: up and down change the channel, and the controls only come with OK
     val input = LocalInputModeManager.current
     val zapping = remember { entry.isLive && input.inputMode == InputMode.Keyboard }
     var controlsVisible by remember { mutableStateOf(!zapping) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
-    // Back shows the channels, and back again leaves
+    // Back hides the controls, then shows the channels if there are any, then leaves
     var choosing by remember { mutableStateOf(false) }
-    BackHandler(channels.isNotEmpty() && !choosing) { choosing = true }
-    val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val closing = controlsVisible && error == null && !choosing
+    BackHandler(closing) {
+        playerView?.hideController()
+        controlsVisible = false
+    }
+    BackHandler(channels.isNotEmpty() && !choosing && !closing) { choosing = true }
     val currentError by rememberUpdatedState(error)
     val isLive by rememberUpdatedState(entry.isLive)
     val goToPrevious by rememberUpdatedState(onPrevious)
@@ -444,7 +448,7 @@ private fun LocalPlayer(
                 Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).systemBarsPadding().padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { back?.onBackPressed() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) }
+                IconButton(onClick = { if (channels.isNotEmpty()) choosing = true else onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) }
                 Column(Modifier.weight(1f)) {
                     Text(entry.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium)
