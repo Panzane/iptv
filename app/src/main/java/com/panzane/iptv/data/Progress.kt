@@ -20,3 +20,23 @@ fun Series.nextEpisode(watched: Set<String>, position: (url: String) -> Long): E
         ?: episodes.firstOrNull { it.url !in watched }
         ?: episodes.first()
 }
+
+/** Marks what the user took off the "En cours de lecture" lists, until it is played again. */
+const val DISMISSED = -1L
+
+/** The movies stopped before the end, last played first. [played] has the time of each title started or watched, by URL. */
+fun Library.moviesInProgress(played: Map<String, Long>): List<Entry> = played.entries
+    .filter { it.value != DISMISSED }
+    .sortedByDescending { it.value }
+    .mapNotNull { entryByUrl(it.key) }
+    .filter { it.type == ContentType.MOVIE }
+
+/** The shows with an episode to go on with (stopped, or following one that was watched), last played first. */
+fun Library.seriesInProgress(played: Map<String, Long>, watched: Set<String>, position: (url: String) -> Long): List<Series> = played.entries
+    .filter { it.value != DISMISSED }
+    .sortedByDescending { it.value }
+    .mapNotNull { entryByUrl(it.key) }
+    .filter { it.type == ContentType.SERIES }
+    .mapNotNull { series(it.seriesName ?: it.name) }
+    .distinctBy { it.name }
+    .filter { s -> s.nextEpisode(watched, position).let { position(it.url) > 0 || it.url !in watched } }

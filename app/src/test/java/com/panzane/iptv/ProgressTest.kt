@@ -4,9 +4,13 @@ import com.panzane.iptv.cast.CastProgress
 import com.panzane.iptv.cast.RemoteState
 import com.panzane.iptv.data.ContentType
 import com.panzane.iptv.data.Entry
+import com.panzane.iptv.data.DISMISSED
+import com.panzane.iptv.data.Library
 import com.panzane.iptv.data.Series
 import com.panzane.iptv.data.isFinished
+import com.panzane.iptv.data.moviesInProgress
 import com.panzane.iptv.data.nextEpisode
+import com.panzane.iptv.data.seriesInProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,6 +48,21 @@ class ProgressTest {
         assertEquals("u1", next(watched = all)) // from the start again
         assertEquals("u2", next(watched = all, started = setOf("u2"))) // watching it again
         assertEquals("u3", next(watched = all - "u3"))
+    }
+
+    @Test fun inProgress() {
+        fun movie(id: Int) = Entry(id, "M$id", "m$id", null, "g", ContentType.MOVIE)
+        val other = Entry(9, "O1", "o1", null, "g", ContentType.SERIES, seriesName = "Other", season = 1, episode = 1)
+        val library = Library(listOf(movie(0), movie(1), movie(2)) + show.episodes.map { it.copy(seriesName = "Show") } + other)
+        val movies = library.moviesInProgress(mapOf("m0" to 1L, "m1" to DISMISSED, "m2" to 3L, "gone" to 4L, "u1" to 5L))
+        assertEquals(listOf("m2", "m0"), movies.map { it.url })
+
+        fun series(played: Map<String, Long>, watched: Set<String> = emptySet()) =
+            library.seriesInProgress(played, watched) { if (it in played && it !in watched) min else 0 }.map { it.name }
+        assertEquals(listOf("Other", "Show"), series(mapOf("u1" to 1L, "u2" to 2L, "o1" to 3L, "m0" to 4L)))
+        assertEquals(listOf("Show"), series(mapOf("u1" to 1L, "o1" to 3L), setOf("u1", "o1"))) // no episode left in the other
+        assertEquals(emptyList<String>(), series(mapOf("u1" to DISMISSED, "u2" to DISMISSED), setOf("u1")))
+        assertEquals(listOf("Show"), series(mapOf("u1" to DISMISSED, "u2" to 5L), setOf("u1"))) // played again
     }
 
     @Test fun castProgress() {

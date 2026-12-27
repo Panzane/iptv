@@ -3,6 +3,7 @@ package com.panzane.iptv.ui
 import android.view.KeyEvent
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -273,7 +274,13 @@ fun ArrangingBar(arranging: Arranging) {
 
 /** What a long press on a favorite channel offers. */
 @Composable
-fun FavoriteMenu(onDismiss: () -> Unit, onMove: () -> Unit, onRemove: () -> Unit) {
+fun FavoriteMenu(onDismiss: () -> Unit, onMove: () -> Unit, onRemove: () -> Unit) = LongPressMenu(onDismiss) {
+    DropdownMenuItem(text = { Text("Déplacer") }, onClick = { onDismiss(); onMove() })
+    DropdownMenuItem(text = { Text("Retirer des favoris") }, onClick = { onDismiss(); onRemove() })
+}
+
+@Composable
+fun LongPressMenu(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     // Opened by holding OK down: releasing it must not choose the first line
     var released by remember { mutableStateOf(false) }
     DropdownMenu(true, onDismissRequest = onDismiss, modifier = Modifier.onPreviewKeyEvent {
@@ -281,8 +288,5 @@ fun FavoriteMenu(onDismiss: () -> Unit, onMove: () -> Unit, onRemove: () -> Unit
         if (key.keyCode != KeyEvent.KEYCODE_DPAD_CENTER && key.keyCode != KeyEvent.KEYCODE_ENTER) return@onPreviewKeyEvent false
         if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) released = true
         !released
-    }) {
-        DropdownMenuItem(text = { Text("Déplacer") }, onClick = { onDismiss(); onMove() })
-        DropdownMenuItem(text = { Text("Retirer des favoris") }, onClick = { onDismiss(); onRemove() })
-    }
+    }, content = content)
 }

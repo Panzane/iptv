@@ -103,6 +103,7 @@ object MarginAroundFocus : BringIntoViewSpec {
 /** Selects again the item that was opened, when coming back to the list with the remote. */
 class ReturnFocus(private val opened: MutableState<String?>) {
     private var pending = opened.value != null
+    val openedKey: String? get() = opened.value
 
     fun open(key: String) {
         opened.value = key

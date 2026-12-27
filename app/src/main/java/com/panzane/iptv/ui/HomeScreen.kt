@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -68,6 +71,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -92,7 +97,10 @@ import com.panzane.iptv.data.Series
 import com.panzane.iptv.data.SortOrder
 import com.panzane.iptv.data.TitleQuery
 import com.panzane.iptv.data.favoriteChannels
+import com.panzane.iptv.data.moviesInProgress
+import com.panzane.iptv.data.nextEpisode
 import com.panzane.iptv.data.normalize
+import com.panzane.iptv.data.seriesInProgress
 import com.panzane.iptv.data.sortedByOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -404,17 +412,30 @@ private fun MoviesTab(lib: Library, query: String, onOpen: (Entry) -> Unit) {
     val source = if (group == FAVORITES) favorites else lib.movies
     val filtered = rememberFiltered(source, query, group.takeIf { it != FAVORITES }, Entry::name, Entry::group)
     val items = rememberBrowsed(ContentType.MOVIE, filtered, browsing, Entry::name, titleRepo::query)
+    val played by repo.played.collectAsState()
+    val inProgress by produceState<List<Entry>?>(null, lib, played) {
+        value = withContext(Dispatchers.Default) { lib.moviesInProgress(played) }
+    }
+    val current = inProgress?.takeIf { group == null && browsing.genre == null && query.isBlank() }.orEmpty()
     Column {
         GroupChips(lib.movieGroups, group) { group = it }
         BrowseBar(ContentType.MOVIE, browsing) { sort = it.sort; genre = it.genre }
         when {
-            items == null -> Unit
+            items == null || inProgress == null -> Unit
             items.isEmpty() -> EmptyState(when {
                 lib.movies.isEmpty() -> "Aucun film dans cette playlist"
                 source.isEmpty() -> "Pas encore de favoris.\nFais un appui long sur un film pour l'ajouter."
                 else -> "Aucun résultat"
             })
             else -> key(browsing.sort, browsing.genre) { PosterGrid(items) {
+                if (current.isNotEmpty()) item(IN_PROGRESS, span = { GridItemSpan(maxLineSpan) }) {
+                    InProgressRow(current, Entry::url, Entry::url, "Tous les films", returnFocus, onRemove = { repo.dismiss(listOf(it)) }) { e, modifier, onLongClick ->
+                        val info = titles[titleRepo.query(e).key]
+                        PosterCard(e.name, posters(info, e.logo), e.url in favs, modifier, rating = info?.rating,
+                            subtitle = "Arrêté à ${formatDuration(repo.resumePosition(e.url))}",
+                            onClick = { returnFocus.open(IN_PROGRESS + e.url); onOpen(e) }, onLongClick = onLongClick)
+                    }
+                }
                 items(items, key = { it.id }) { e ->
                     val info = titles[titleRepo.query(e).key]
                     PosterCard(e.name, posters(info, e.logo), e.url in favs, returnFocus.modifier(e.url), rating = info?.rating,
@@ -442,17 +463,32 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
     val source = if (group == FAVORITES) favorites else lib.series
     val filtered = rememberFiltered(source, query, group.takeIf { it != FAVORITES }, Series::name, Series::group)
     val items = rememberBrowsed(ContentType.SERIES, filtered, browsing, Series::name, titleRepo::query)
+    val played by repo.played.collectAsState()
+    val watched by repo.watched.collectAsState()
+    val inProgress by produceState<List<Series>?>(null, lib, played, watched) {
+        value = withContext(Dispatchers.Default) { lib.seriesInProgress(played, watched, repo::resumePosition) }
+    }
+    val current = inProgress?.takeIf { group == null && browsing.genre == null && query.isBlank() }.orEmpty()
     Column {
         GroupChips(lib.seriesGroups, group) { group = it }
         BrowseBar(ContentType.SERIES, browsing) { sort = it.sort; genre = it.genre }
         when {
-            items == null -> Unit
+            items == null || inProgress == null -> Unit
             items.isEmpty() -> EmptyState(when {
                 lib.series.isEmpty() -> "Aucune série dans cette playlist"
                 source.isEmpty() -> "Pas encore de favoris.\nFais un appui long sur une série pour l'ajouter."
                 else -> "Aucun résultat"
             })
             else -> key(browsing.sort, browsing.genre) { PosterGrid(items) {
+                if (current.isNotEmpty()) item(IN_PROGRESS, span = { GridItemSpan(maxLineSpan) }) {
+                    InProgressRow(current, Series::name, ::seriesKey, "Toutes les séries", returnFocus, onRemove = { repo.dismiss(it.episodes) }) { s, modifier, onLongClick ->
+                        val info = titles[titleRepo.query(s).key]
+                        val next = s.nextEpisode(watched, repo::resumePosition)
+                        PosterCard(s.name, posters(info, s.poster), seriesKey(s) in favs, modifier, rating = info?.rating,
+                            subtitle = next.episode?.let { "S%02d E%02d".format(next.season ?: 1, it) } ?: next.name,
+                            onClick = { returnFocus.open(IN_PROGRESS + s.name); onOpen(s) }, onLongClick = onLongClick)
+                    }
+                }
                 items(items, key = { it.name }) { s ->
                     val info = titles[titleRepo.query(s).key]
                     PosterCard(
@@ -463,6 +499,58 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
                 }
             } }
         }
+    }
+}
+
+/** Tells the titles in progress from the same ones in the grid below. */
+private const val IN_PROGRESS = "\u0000inProgress:"
+
+/** What was started and not finished, above the whole list. [card] gets what to do on a long press. */
+@Composable
+private fun <T> InProgressRow(
+    shown: List<T>, key: (T) -> String, favoriteKey: (T) -> String, titleBelow: String, returnFocus: ReturnFocus,
+    onRemove: (T) -> Unit, card: @Composable (T, Modifier, onLongClick: () -> Unit) -> Unit,
+) {
+    val repo = LocalContext.current.app.repository
+    val favs by repo.favorites.collectAsState()
+    val input = LocalInputModeManager.current
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var focusNext by remember { mutableStateOf<String?>(null) }
+    // Starts on the title that was opened, which may have moved to the head of the list, or left it once finished
+    val row = remember {
+        val opened = returnFocus.openedKey?.takeIf { it.startsWith(IN_PROGRESS) }?.removePrefix(IN_PROGRESS)
+        val index = shown.indexOfFirst { key(it) == opened }
+        if (opened != null && index < 0) returnFocus.moveTo(IN_PROGRESS + key(shown.first()))
+        LazyListState(index.coerceAtLeast(0))
+    }
+    Column {
+        Text("En cours de lecture", style = MaterialTheme.typography.titleMedium)
+        LazyRow(state = row, contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(shown, key = key) { item ->
+                val id = key(item)
+                val requester = remember { FocusRequester() }
+                if (focusNext == id) LaunchedEffect(Unit) {
+                    if (input.inputMode == InputMode.Keyboard) runCatching { requester.requestFocus() }
+                    focusNext = null
+                }
+                Box(Modifier.width(110.dp).focusRequester(requester)) {
+                    card(item, returnFocus.modifier(IN_PROGRESS + id)) { menuFor = id }
+                    if (menuFor == id) LongPressMenu(onDismiss = { menuFor = null }) {
+                        DropdownMenuItem(text = { Text("Retirer de cette liste") }, onClick = {
+                            menuFor = null
+                            val i = shown.indexOf(item)
+                            focusNext = (shown.getOrNull(i + 1) ?: shown.getOrNull(i - 1))?.let(key)
+                            onRemove(item)
+                        })
+                        DropdownMenuItem(
+                            text = { Text(if (favoriteKey(item) in favs) "Retirer des favoris" else "Ajouter aux favoris") },
+                            onClick = { menuFor = null; repo.toggleFavorite(favoriteKey(item)) },
+                        )
+                    }
+                }
+            }
+        }
+        Text(titleBelow, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium)
     }
 }
 

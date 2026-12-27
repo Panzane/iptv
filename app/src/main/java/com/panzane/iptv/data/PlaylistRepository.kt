@@ -42,6 +42,7 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     private val prefs = context.getSharedPreferences("iptv", Context.MODE_PRIVATE)
     private val resumePrefs = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
     private val watchedPrefs = context.getSharedPreferences("watched", Context.MODE_PRIVATE)
+    private val playedPrefs = context.getSharedPreferences("played", Context.MODE_PRIVATE)
     private val cacheFile = File(context.filesDir, "playlist.m3u")
 
     private val _state = MutableStateFlow<LibraryState>(
@@ -63,6 +64,13 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     private val _watched = MutableStateFlow(watchedPrefs.all.keys.toSet())
     /** URLs of the episodes watched to the end. */
     val watched: StateFlow<Set<String>> = _watched.asStateFlow()
+
+    private val _played = MutableStateFlow(
+        // Those from before the times were kept have none: they come last
+        (resumePrefs.all.keys + watchedPrefs.all.keys).associateWith { playedPrefs.getLong(it, 0L) }
+    )
+    /** When each movie or episode started or watched was last played, by URL; [DISMISSED] once off the lists. */
+    val played: StateFlow<Map<String, Long>> = _played.asStateFlow()
 
     val hasCachedPlaylist: Boolean get() = cacheFile.exists()
 
@@ -265,9 +273,11 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     /** Remembers where [entry] was stopped or, for an episode played to the end, that it was watched. */
     fun saveProgress(entry: Entry, positionMs: Long, durationMs: Long) {
         val finished = isFinished(positionMs, durationMs)
-        if (positionMs < 10_000 || finished) resumePrefs.edit().remove(entry.url).apply()
-        else resumePrefs.edit().putLong(entry.url, positionMs).apply()
+        val stopped = positionMs >= 10_000 && !finished
+        if (stopped) resumePrefs.edit().putLong(entry.url, positionMs).apply()
+        else resumePrefs.edit().remove(entry.url).apply()
         if (finished && entry.type == ContentType.SERIES && entry.url !in _watched.value) setWatched(listOf(entry), true)
+        else setPlayed(listOf(entry.url), if (stopped || entry.url in _watched.value) System.currentTimeMillis() else null)
     }
 
     // --- Watched episodes (by URL, like favourites) ---
@@ -277,6 +287,22 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
         resumePrefs.edit().apply { urls.forEach(::remove) }.apply()
         watchedPrefs.edit().apply { urls.forEach { if (watched) putBoolean(it, true) else remove(it) } }.apply()
         _watched.update { if (watched) it + urls else it - urls.toSet() }
+        setPlayed(urls, if (watched) System.currentTimeMillis() else null)
+    }
+
+    // --- Titles in progress ---
+
+    /** Takes a movie, or the episodes of a show, off the "En cours de lecture" list. Where they were stopped is kept. */
+    fun dismiss(entries: List<Entry>) = setPlayed(entries.map { it.url }.filter { it in _played.value }, DISMISSED)
+
+    /** [time] is null for what is neither started nor watched any more. */
+    private fun setPlayed(urls: List<String>, time: Long?) {
+        val all = _played.value
+        if (time == null && urls.none { it in all }) return
+        // The TV reports its position all the time: once at the head of the list, there is nothing to change
+        if (time != null && time != DISMISSED && urls.size == 1 && (all[urls[0]] ?: 0) > 0 && all[urls[0]] == all.values.max()) return
+        playedPrefs.edit().apply { urls.forEach { if (time != null) putLong(it, time) else remove(it) } }.apply()
+        _played.update { if (time != null) it + urls.associateWith { time } else it - urls.toSet() }
     }
 
     companion object {

@@ -13,6 +13,7 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
 - **Notes et descriptions** (facultatif) : note IMDb, description en français, genre, année et durée des films et séries ;
   tri par popularité du moment (par défaut), note, année ou nom, filtre par genre. Les versions publiées contiennent déjà la clé TMDB nécessaire ; sinon, en saisir une (gratuite) dans les réglages (roue dentée).
 - **Lecteur** Media3/ExoPlayer : HLS, MPEG-TS, MP4, MKV ; plein écran paysage ; zapping chaîne précédente/suivante dans la catégorie (ou dans les favoris) ; épisode suivant automatique ; reprise des films/épisodes là où on s'était arrêté ; choix des pistes audio/sous-titres ; son MP2/AC3 décodé par FFmpeg si le téléphone ne sait pas le faire (bibliothèque `media3-ffmpeg-decoder` de Jellyfin, licence GPL-3.0).
+- **En cours de lecture** : les films et séries commencés, en tête de leur onglet, du plus récent au plus ancien ; une série y reste tant qu'il y a un épisode à suivre. Appui long pour en retirer un.
 - **Suivi des séries** : épisodes vus cochés tout seuls au générique, sur le téléphone comme sur la TV, et reprise au bon épisode ;
   le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
 - **Programme en cours et suivant** affichés en arrivant sur une chaîne et avec les commandes du lecteur, si le fournisseur a un guide (Xtream Codes).
