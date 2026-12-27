@@ -11,7 +11,7 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
 - Filtre par catégorie (`group-title`), recherche (sans accents), favoris (étoile, ou appui long sur une affiche) rangés dans leur propre catégorie, en tête de chaque onglet.
   Appui long sur une chaîne favorite, puis « Déplacer », pour changer leur ordre (au doigt, ou avec les flèches de la télécommande) ; le zapping le suit.
 - **Notes et descriptions** (facultatif) : note IMDb, description en français, genre, année et durée des films et séries ;
-  tri par popularité du moment (par défaut), note, année ou nom, filtre par genre. Il faut une clé TMDB gratuite, à saisir dans les réglages (roue dentée).
+  tri par popularité du moment (par défaut), note, année ou nom, filtre par genre. Les versions publiées contiennent déjà la clé TMDB nécessaire ; sinon, en saisir une (gratuite) dans les réglages (roue dentée).
 - **Lecteur** Media3/ExoPlayer : HLS, MPEG-TS, MP4, MKV ; plein écran paysage ; zapping chaîne précédente/suivante dans la catégorie (ou dans les favoris) ; épisode suivant automatique ; reprise des films/épisodes là où on s'était arrêté ; choix des pistes audio/sous-titres ; son MP2/AC3 décodé par FFmpeg si le téléphone ne sait pas le faire (bibliothèque `media3-ffmpeg-decoder` de Jellyfin, licence GPL-3.0).
 - **Suivi des séries** : épisodes vus cochés tout seuls au générique, sur le téléphone comme sur la TV, et reprise au bon épisode ;
   le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
@@ -51,7 +51,8 @@ Il doit être signé avec la même clé que les précédents, sinon Android refu
 
 ## Notes et descriptions
 - La clé TMDB se saisit dans les réglages, ou s'intègre à la compilation avec `IPTVPLAYER_TMDB_KEY=…` dans `~/.gradle/gradle.properties`.
-  Elle est alors lisible dans l'APK : ne pas le diffuser.
+  Elle est alors lisible dans l'APK. C'est le cas des versions publiées ici, pour que les notes marchent sans rien saisir :
+  merci de ne pas réutiliser cette clé ailleurs, et d'en créer une (gratuite) pour compiler ta propre version.
 - IMDb n'a pas d'API gratuite. L'appli identifie donc chaque titre sur [TMDB](https://www.themoviedb.org) (description, genres, identifiant IMDb),
   puis lit sa note dans le [fichier de notes publié par IMDb](https://developer.imdb.com/non-commercial-datasets/) (9 Mo, retéléchargé au bout d'une semaine).
   Les deux sources sont réservées à un **usage personnel et non commercial**.
