@@ -237,6 +237,7 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     val watched get() = user.watched
     val played get() = user.played
     fun toggleFavorite(key: String) = user.toggleFavorite(key)
+    fun addFavorites(keys: List<String>): Int = user.addFavorites(keys)
     fun arrangeFavorites(channels: List<Entry>) = user.arrangeFavorites(channels)
     fun resumePosition(url: String): Long = user.resumePosition(url)
     fun saveProgress(entry: Entry, positionMs: Long, durationMs: Long) = user.saveProgress(entry, positionMs, durationMs)

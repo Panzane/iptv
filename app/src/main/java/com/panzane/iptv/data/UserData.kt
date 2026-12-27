@@ -45,6 +45,18 @@ class UserData(context: Context, profileId: Int, private val library: () -> Libr
         prefs.edit().putStringSet(KEY_FAVS, _favorites.value).apply()
     }
 
+    /** Adds them after those already there, and returns how many weren't. */
+    fun addFavorites(keys: List<String>): Int {
+        val new = keys.distinct() - _favorites.value
+        if (new.isEmpty()) return 0
+        val live = library().live.mapTo(HashSet()) { it.url }
+        val current = library().favoriteChannels(_favorites.value, _favoriteOrder.value).map { it.url }
+        saveFavoriteOrder(mergeOrder(current + new.filter { it in live }, _favoriteOrder.value - new.toSet()))
+        _favorites.update { it + new }
+        prefs.edit().putStringSet(KEY_FAVS, _favorites.value).apply()
+        return new.size
+    }
+
     fun arrangeFavorites(channels: List<Entry>) = saveFavoriteOrder(mergeOrder(channels.map { it.url }, _favoriteOrder.value))
 
     private fun saveFavoriteOrder(order: List<String>) {

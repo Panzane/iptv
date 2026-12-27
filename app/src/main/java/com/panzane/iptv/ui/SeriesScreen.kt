@@ -51,6 +51,7 @@ import com.panzane.iptv.app
 import com.panzane.iptv.data.Entry
 import com.panzane.iptv.data.Series
 import com.panzane.iptv.data.nextEpisode
+import com.panzane.iptv.data.seriesKey
 
 /** A show's page: like a movie's, with its episodes and similar shows of the playlist in two tabs. */
 @Composable

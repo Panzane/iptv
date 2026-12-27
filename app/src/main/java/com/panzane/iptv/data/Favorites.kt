@@ -1,5 +1,8 @@
 package com.panzane.iptv.data
 
+/** What stands for a show among the favorites, where channels and movies have their URL. */
+fun seriesKey(s: Series) = "series:${s.name}"
+
 /** The favorite channels, in the order chosen by the user; those never placed come last, in the playlist's order. */
 fun Library.favoriteChannels(favorites: Set<String>, order: List<String>): List<Entry> {
     val rank = order.withIndex().associate { (i, url) -> url to i }

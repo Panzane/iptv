@@ -104,6 +104,7 @@ import com.panzane.iptv.data.favoriteChannels
 import com.panzane.iptv.data.moviesInProgress
 import com.panzane.iptv.data.nextEpisode
 import com.panzane.iptv.data.seriesInProgress
+import com.panzane.iptv.data.seriesKey
 import com.panzane.iptv.data.sortedByOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -119,8 +120,6 @@ enum class Tab(val label: String, val icon: ImageVector) {
 
 /** The favorites, chosen like a category. Not a name a playlist could use for one of its own. */
 private const val FAVORITES = "\u0000favorites"
-
-fun seriesKey(s: Series) = "series:${s.name}"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
