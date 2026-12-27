@@ -64,6 +64,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,6 +96,7 @@ import com.panzane.iptv.data.normalize
 import com.panzane.iptv.data.sortedByOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -113,6 +115,7 @@ fun seriesKey(s: Series) = "series:${s.name}"
 @Composable
 fun HomeScreen(
     onOpenChannel: (Entry, fromFavorites: Boolean) -> Unit,
+    takeLastChannel: () -> String?,
     onOpenMovie: (Entry) -> Unit,
     onOpenSeries: (Series) -> Unit,
     onOpenReplay: (Entry) -> Unit,
@@ -192,7 +195,7 @@ fun HomeScreen(
                 }
             } else {
                 when (tab) {
-                    Tab.LIVE -> LiveTab(lib, query, onOpenChannel)
+                    Tab.LIVE -> LiveTab(lib, query, takeLastChannel, onOpenChannel)
                     Tab.MOVIES -> MoviesTab(lib, query, onOpenMovie)
                     Tab.SERIES -> SeriesTab(lib, query, onOpenSeries)
                     Tab.REPLAY -> ReplayTab(lib, query, onOpenReplay)
@@ -321,7 +324,7 @@ private fun EmptyState(text: String) {
 // ---------------------------------------------------------------- tabs
 
 @Composable
-private fun LiveTab(lib: Library, query: String, onOpen: (Entry, fromFavorites: Boolean) -> Unit) {
+private fun LiveTab(lib: Library, query: String, takeLastChannel: () -> String?, onOpen: (Entry, fromFavorites: Boolean) -> Unit) {
     val repo = LocalContext.current.app.repository
     val favs by repo.favorites.collectAsState()
     val order by repo.favoriteOrder.collectAsState()
@@ -339,6 +342,17 @@ private fun LiveTab(lib: Library, query: String, onOpen: (Entry, fromFavorites: 
     BackHandler(arranging.active) { arranging.back() }
     val items = if (onlyFavorites) arranging.channels ?: favorites
         else rememberFiltered(lib.live, query, group.takeIf { it != FAVORITES }, Entry::name, Entry::group)
+    // Back from the player: select the channel watched last, which may not be the one opened here, nor be on the screen
+    val lastChannel = remember(items != null) {
+        items?.let { shown ->
+            takeLastChannel()?.let { url -> shown.indexOfFirst { it.url == url }.takeIf { it >= 0 && returnFocus.moveTo(url) } }
+        }
+    }
+    LaunchedEffect(lastChannel) {
+        if (lastChannel == null) return@LaunchedEffect
+        val visible = snapshotFlow { grid.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+        if (visible.none { it.index == lastChannel }) grid.scrollToItem(lastChannel)
+    }
     Column {
         if (arranging.active) ArrangingBar(arranging)
         else GroupChips(lib.liveGroups, group, withAll = false) { group = it ?: FAVORITES }

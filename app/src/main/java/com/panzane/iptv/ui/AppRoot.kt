@@ -44,6 +44,9 @@ object Routes {
     fun player(id: Int, fromFavorites: Boolean = false) = "player/$id?favorites=$fromFavorites"
 }
 
+/** Left to the home screen by the player: the address of the channel watched last. */
+private const val LAST_CHANNEL = "lastChannel"
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppRoot() {
@@ -68,13 +71,14 @@ fun AppRoot() {
     CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoView) { Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
             NavHost(nav, startDestination = Routes.HOME) {
-                composable(Routes.HOME) {
+                composable(Routes.HOME) { home ->
                     val showSetup = state is LibraryState.NoPlaylist || state is LibraryState.Error ||
                         (state is LibraryState.Loading && !repo.hasCachedPlaylist)
                     when {
                         showSetup -> SetupScreen(onDone = {})
                         else -> HomeScreen(
                             onOpenChannel = { e, fromFavorites -> nav.navigate(Routes.player(e.id, fromFavorites)) },
+                            takeLastChannel = { home.savedStateHandle.remove<String>(LAST_CHANNEL) },
                             onOpenMovie = { nav.navigate(Routes.movie(it.id)) },
                             onOpenSeries = { nav.navigate(Routes.series(it.name)) },
                             onOpenReplay = { nav.navigate(Routes.replay(it.id)) },
@@ -131,6 +135,10 @@ fun AppRoot() {
                     PlayerScreen(
                         entryId = back.arguments?.getInt("id") ?: 0,
                         fromFavorites = back.arguments?.getBoolean("favorites") ?: false,
+                        onChannel = { channel ->
+                            nav.previousBackStackEntry?.takeIf { it.destination.route == Routes.HOME }
+                                ?.savedStateHandle?.set(LAST_CHANNEL, channel.url)
+                        },
                         onBack = { nav.popBackStack() },
                     )
                 }

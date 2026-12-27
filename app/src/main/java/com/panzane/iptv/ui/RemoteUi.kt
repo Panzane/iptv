@@ -108,6 +108,12 @@ class ReturnFocus(private val opened: MutableState<String?>) {
         opened.value = key
     }
 
+    /** Selects [key] instead of the item that was opened. False when not coming back to the list. */
+    fun moveTo(key: String): Boolean {
+        if (pending) opened.value = key
+        return pending
+    }
+
     @Composable
     fun modifier(key: String): Modifier {
         if (key != opened.value) return Modifier

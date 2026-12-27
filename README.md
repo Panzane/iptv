@@ -17,7 +17,7 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
   le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
 - **Programme en cours et suivant** affichés en arrivant sur une chaîne et avec les commandes du lecteur, si le fournisseur a un guide (Xtream Codes).
 - **Replay** : si le fournisseur le propose (Xtream Codes), chaînes concernées, jours disponibles et émissions passées à revoir, avec pause et avance rapide. Sans guide, une tranche par heure.
-- **Android TV** (Shield…) : l'appli apparaît sur l'écran d'accueil et s'utilise entièrement à la télécommande (menu à gauche, cadre blanc autour de la sélection). Pendant une chaîne, haut et bas changent de chaîne, OK affiche les commandes (langue, sous-titres…).
+- **Android TV** (Shield…) : l'appli apparaît sur l'écran d'accueil et s'utilise entièrement à la télécommande (menu à gauche, cadre blanc autour de la sélection). Pendant une chaîne, haut et bas changent de chaîne, OK affiche les commandes (langue, sous-titres…), Retour ouvre la liste des chaînes à gauche ; un second Retour revient à la grille, sur la dernière chaîne regardée.
 - **Mises à jour** : l'appli cherche les nouvelles versions sur GitHub à l'ouverture, puis les télécharge et lance leur installation. Recherche manuelle dans les réglages.
 - **Cast** (bouton en haut de chaque écran) :
   - **Google Cast** : Chromecast, Google TV, Android TV, TV avec Chromecast intégré (Default Media Receiver, rien à enregistrer chez Google).

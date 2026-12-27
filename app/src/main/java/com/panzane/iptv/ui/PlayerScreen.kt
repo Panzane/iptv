@@ -8,6 +8,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -124,7 +126,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onBack: () -> Unit) {
+fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.app
     val repo = app.repository
@@ -139,6 +141,8 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Flux introuvable") }
         return
     }
+
+    LaunchedEffect(entry.id) { if (entry.isLive) onChannel(entry) }
 
     // Channels of the same group, or the favorites when opened from there (zapping), or episodes of the same series (next episode).
     val siblings = remember(entry.id) {
@@ -298,11 +302,12 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onBack: () -> Unit) {
     } else {
         LocalPlayer(
             player = player, entry = entry, onAir = onAir, error = error,
+            channels = if (entry.isLive) siblings else emptyList(),
+            onChannel = { currentId = it.id },
             hasPrevious = previous != null, hasNext = next != null,
             onPrevious = { previous?.let { currentId = it.id } },
             onNext = { next?.let { currentId = it.id } },
             onRetry = { error = null; player.prepare(); player.play() },
-            onBack = onBack,
         )
     }
 }
@@ -341,14 +346,19 @@ private fun FullscreenEffect(enabled: Boolean) {
 @Composable
 private fun LocalPlayer(
     player: ExoPlayer, entry: Entry, onAir: NowNext?, error: String?,
+    channels: List<Entry>, onChannel: (Entry) -> Unit,
     hasPrevious: Boolean, hasNext: Boolean,
-    onPrevious: () -> Unit, onNext: () -> Unit, onRetry: () -> Unit, onBack: () -> Unit,
+    onPrevious: () -> Unit, onNext: () -> Unit, onRetry: () -> Unit,
 ) {
     // A channel watched with a remote: up and down change the channel, and the controls only come with OK
     val input = LocalInputModeManager.current
     val zapping = remember { entry.isLive && input.inputMode == InputMode.Keyboard }
     var controlsVisible by remember { mutableStateOf(!zapping) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    // Back shows the channels, and back again leaves
+    var choosing by remember { mutableStateOf(false) }
+    BackHandler(channels.isNotEmpty() && !choosing) { choosing = true }
+    val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val currentError by rememberUpdatedState(error)
     val isLive by rememberUpdatedState(entry.isLive)
     val goToPrevious by rememberUpdatedState(onPrevious)
@@ -365,6 +375,7 @@ private fun LocalPlayer(
             }
             when {
                 view == null -> false
+                choosing && event.keyCode in ARROWS_AND_OK -> event.keyCode in LEFT_AND_RIGHT // the list gets the others
                 // Also when a channel doesn't work, to move on to another one
                 isLive && zap != null && !view.isControllerFullyVisible -> {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) zap()
@@ -424,16 +435,16 @@ private fun LocalPlayer(
             update = { view ->
                 view.setShowFastForwardButton(!entry.isLive)
                 view.setShowRewindButton(!entry.isLive)
-                view.useController = error == null // otherwise it takes the selection from "Réessayer"
+                view.useController = error == null && !choosing // otherwise it takes the selection from "Réessayer" or the list
             },
             modifier = Modifier.fillMaxSize(),
         )
-        if (controlsVisible || error != null) {
+        if ((controlsVisible || error != null) && !choosing) {
             Row(
                 Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).systemBarsPadding().padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) }
+                IconButton(onClick = { back?.onBackPressed() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) }
                 Column(Modifier.weight(1f)) {
                     Text(entry.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium)
@@ -456,7 +467,7 @@ private fun LocalPlayer(
                 delay(CHANNEL_NAME_MS)
                 nameVisible = false
             }
-            if (nameVisible && !controlsVisible && error == null) {
+            if (nameVisible && !controlsVisible && !choosing && error == null) {
                 Column(
                     Modifier.align(Alignment.BottomStart).padding(48.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 24.dp, vertical = 16.dp),
@@ -468,7 +479,9 @@ private fun LocalPlayer(
                 }
             }
         }
-        if (error != null) {
+        if (choosing) {
+            ChannelList(channels, entry.id, onSelect = { choosing = false; onChannel(it) }, onDismiss = { choosing = false })
+        } else if (error != null) {
             Column(
                 Modifier.align(Alignment.Center).padding(32.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
                     .padding(20.dp),
