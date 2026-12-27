@@ -57,6 +57,15 @@ fun rememberTitleInfo(query: TitleQuery?): TitleInfo? {
     return query?.let { titles[it.key] }?.takeIf { it.found }
 }
 
+/** The names of the episodes of a season, by number, looked up now if they haven't been yet. */
+@Composable
+fun rememberEpisodeNames(showId: Int?, season: Int): Map<Int, String> {
+    val repo = LocalContext.current.app.titles
+    var names by remember(showId, season) { mutableStateOf(showId?.let { repo.knownEpisodeNames(it, season) }.orEmpty()) }
+    LaunchedEffect(showId, season) { if (showId != null) names = repo.episodeNames(showId, season) }
+    return names
+}
+
 /** TMDB's poster, then the playlist's: many of those are dead links. */
 fun posters(info: TitleInfo?, fromPlaylist: String?): List<String> = listOfNotNull(info?.poster, fromPlaylist)
 

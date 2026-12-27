@@ -39,6 +39,17 @@ class TmdbClient(http: OkHttpClient, private val apiKey: String, private val bas
     suspend fun recommendations(type: ContentType, id: Int): List<Int> =
         ids("${if (type == ContentType.SERIES) "tv" else "movie"}/$id/recommendations", RECOMMENDATION_PAGES)
 
+    /** The names of a season's episodes, by number; without those TMDB only calls "Épisode 3". Empty if it doesn't know the season. */
+    suspend fun episodeNames(showId: Int, season: Int): Map<Int, String> {
+        suspend fun names(language: String) = get("tv/$showId/season/$season", listOf("language" to language))
+            ?.optJSONArray("episodes")?.objects().orEmpty()
+            .associate { it.optInt("episode_number") to it.text("name")?.takeUnless(GENERIC_NAME::matches) }
+        val french = names(LANGUAGE)
+        // Not everything is translated
+        val english = if (french.values.any { it == null }) names("en-US") else emptyMap()
+        return french.mapNotNull { (number, name) -> (name ?: english[number])?.let { number to it } }.toMap()
+    }
+
     private suspend fun ids(path: String, pages: Int): List<Int> {
         val ids = LinkedHashSet<Int>()
         for (page in 1..pages) {
@@ -133,6 +144,7 @@ class TmdbClient(http: OkHttpClient, private val apiKey: String, private val bas
 
     companion object {
         private const val LANGUAGE = "fr-FR"
+        private val GENERIC_NAME = Regex("""[ÉEée]pisode\s*\d+""", RegexOption.IGNORE_CASE)
         private const val TRENDING_PAGES = 25 // of 20 titles; many aren't in the playlist
         private const val RECOMMENDATION_PAGES = 2
         private const val IMAGES = "https://image.tmdb.org/t/p"

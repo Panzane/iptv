@@ -81,6 +81,7 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
         var season by rememberSaveable(name) { mutableIntStateOf(next.season ?: 1) }
         var showSimilar by rememberSaveable(name) { mutableStateOf(false) }
         val episodes = series.seasons[season].orEmpty()
+        val names = rememberEpisodeNames(info?.tmdbId, season)
 
         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 24.dp)) {
             item {
@@ -140,7 +141,7 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
             }
             items(episodes, key = { it.id }) { ep ->
                 EpisodeRow(
-                    ep, watched = ep.url in watched, resume = repo.resumePosition(ep.url),
+                    ep, name = names[ep.episode], watched = ep.url in watched, resume = repo.resumePosition(ep.url),
                     onPlay = { onPlay(ep) },
                     onSetWatched = { repo.setWatched(listOf(ep), it) },
                     onWatchedUpToHere = { repo.setWatched(series.episodes.takeWhile { it.id != ep.id } + ep, true) },
@@ -153,7 +154,7 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodeRow(
-    ep: Entry, watched: Boolean, resume: Long, onPlay: () -> Unit, onSetWatched: (Boolean) -> Unit, onWatchedUpToHere: () -> Unit,
+    ep: Entry, name: String?, watched: Boolean, resume: Long, onPlay: () -> Unit, onSetWatched: (Boolean) -> Unit, onWatchedUpToHere: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val dimmed = MaterialTheme.colorScheme.onSurfaceVariant
@@ -169,7 +170,7 @@ private fun EpisodeRow(
             tint = if (watched) dimmed else MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(ep.episode?.let { "Épisode $it" } ?: ep.name, style = MaterialTheme.typography.bodyLarge,
+            Text(ep.episode?.let { if (name != null) "$it. $name" else "Épisode $it" } ?: ep.name, style = MaterialTheme.typography.bodyLarge,
                 color = if (watched) dimmed else MaterialTheme.colorScheme.onSurface)
             if (ep.episode != null) {
                 Text(ep.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = dimmed)

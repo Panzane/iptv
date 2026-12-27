@@ -285,11 +285,16 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry) -> Uni
         }
     }
 
+    // The playlist only has the name of the show
+    val show = entry.seriesName?.takeIf { entry.type == ContentType.SERIES }?.let(library::series)
+    val titles by app.titles.titles.collectAsState()
+    val episodeName = rememberEpisodeNames(show?.let { titles[app.titles.query(it).key]?.tmdbId }, entry.season ?: 1)[entry.episode]
+
     FullscreenEffect(enabled = !isCasting)
 
     if (isCasting) {
         RemoteControl(
-            entry = entry, onAir = onAir,
+            entry = entry, episodeName = episodeName, onAir = onAir,
             device = connected!!,
             remote = remote,
             hasPrevious = previous != null, hasNext = next != null,
@@ -300,7 +305,7 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry) -> Uni
         )
     } else {
         LocalPlayer(
-            player = player, entry = entry, onAir = onAir, error = error,
+            player = player, entry = entry, episodeName = episodeName, onAir = onAir, error = error,
             channels = if (entry.isLive) siblings else emptyList(),
             onChannel = { currentId = it.id },
             hasPrevious = previous != null, hasNext = next != null,
@@ -345,7 +350,7 @@ private fun FullscreenEffect(enabled: Boolean) {
 @OptIn(UnstableApi::class)
 @Composable
 private fun LocalPlayer(
-    player: ExoPlayer, entry: Entry, onAir: NowNext?, error: String?,
+    player: ExoPlayer, entry: Entry, episodeName: String?, onAir: NowNext?, error: String?,
     channels: List<Entry>, onChannel: (Entry) -> Unit,
     hasPrevious: Boolean, hasNext: Boolean,
     onPrevious: () -> Unit, onNext: () -> Unit, onRetry: () -> Unit, onBack: () -> Unit,
@@ -453,7 +458,8 @@ private fun LocalPlayer(
                     Text(entry.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium)
                     if (onAir != null) OnAir(onAir, Color.White, MaterialTheme.typography.bodyMedium)
-                    else Text(entry.group, color = Color.White.copy(alpha = 0.7f), maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                    else Text(episodeName ?: entry.group, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 if (hasPrevious) IconButton(onClick = onPrevious) {
                     Icon(Icons.Default.SkipPrevious, if (entry.isLive) "Chaîne précédente" else "Épisode précédent", tint = Color.White)
@@ -521,7 +527,7 @@ private fun OnAir(onAir: NowNext, color: Color, style: TextStyle) {
 
 @Composable
 private fun RemoteControl(
-    entry: Entry, onAir: NowNext?, device: CastDevice, remote: RemoteState,
+    entry: Entry, episodeName: String?, onAir: NowNext?, device: CastDevice, remote: RemoteState,
     hasPrevious: Boolean, hasNext: Boolean,
     onPrevious: () -> Unit, onNext: () -> Unit, onBack: () -> Unit, onReplay: () -> Unit,
 ) {
@@ -553,6 +559,7 @@ private fun RemoteControl(
             Spacer(Modifier.height(24.dp))
             Text(entry.name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2)
             if (onAir != null) OnAir(onAir, MaterialTheme.colorScheme.onSurface, MaterialTheme.typography.bodyMedium)
+            if (episodeName != null) Text(episodeName, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, maxLines = 2)
             Text("Lecture sur ${device.name}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(24.dp))
 

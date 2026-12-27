@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -65,6 +66,8 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
     private val queries = ConcurrentHashMap<String, TitleQuery>()
     /** What TMDB recommends for each title that was opened, kept for a week: "date|id,id,id". */
     private val recommendations = context.getSharedPreferences("recommendations", Context.MODE_PRIVATE)
+    /** The names of the episodes of each season that was opened: "date|{number: name}". */
+    private val episodes = context.getSharedPreferences("episodes", Context.MODE_PRIVATE)
     private val manualStarts = MutableStateFlow(0)
     private val loaded = scope.launch(Dispatchers.IO) {
         val saved = store.all()
@@ -157,6 +160,28 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
             }
         } catch (_: IOException) {
             known.orEmpty() // those of the same genres are still found
+        }
+    }
+
+    /** The names of the episodes of a season already looked up, by number. */
+    fun knownEpisodeNames(showId: Int, season: Int): Map<Int, String> =
+        episodes.getString("$showId:$season", null)?.substringAfter('|')?.let { saved ->
+            runCatching { JSONObject(saved).run { keys().asSequence().associate { it.toInt() to getString(it) } } }.getOrNull()
+        }.orEmpty()
+
+    /** Looks them up if needed, again after a week: a season may still be running. */
+    suspend fun episodeNames(showId: Int, season: Int): Map<Int, String> {
+        val saved = episodes.getString("$showId:$season", null)
+        val known = knownEpisodeNames(showId, season)
+        if (saved != null && !isOld(saved)) return known
+        val key = _apiKey.value ?: return known
+        return try {
+            TmdbClient(http, key).episodeNames(showId, season).also { names ->
+                val json = JSONObject(names.mapKeys { it.key.toString() })
+                episodes.edit().putString("$showId:$season", "${System.currentTimeMillis()}|$json").apply()
+            }
+        } catch (_: IOException) {
+            known
         }
     }
 

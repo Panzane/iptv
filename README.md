@@ -56,6 +56,8 @@ Il doit être signé avec la même clé que les précédents, sinon Android refu
 - La clé TMDB se saisit dans les réglages, ou s'intègre à la compilation avec `IPTVPLAYER_TMDB_KEY=…` dans `~/.gradle/gradle.properties`.
   Elle est alors lisible dans l'APK. C'est le cas des versions publiées ici, pour que les notes marchent sans rien saisir :
   merci de ne pas réutiliser cette clé ailleurs, et d'en créer une (gratuite) pour compiler ta propre version.
+- Les noms des épisodes viennent aussi de TMDB, en français ou à défaut en anglais, saison par saison quand on ouvre une série.
+  Si la playlist numérote les saisons autrement que TMDB, ils peuvent manquer ou être décalés.
 - IMDb n'a pas d'API gratuite. L'appli identifie donc chaque titre sur [TMDB](https://www.themoviedb.org) (description, genres, identifiant IMDb),
   puis lit sa note dans le [fichier de notes publié par IMDb](https://developer.imdb.com/non-commercial-datasets/) (9 Mo, retéléchargé au bout d'une semaine).
   Les deux sources sont réservées à un **usage personnel et non commercial**.

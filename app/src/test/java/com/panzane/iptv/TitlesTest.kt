@@ -137,6 +137,15 @@ class TitlesTest {
         assertNull(info.tmdbRating)
     }
 
+    @Test fun episodeNamesInEnglishWhenNotTranslated() = runBlocking {
+        responses["/tv/615/season/2?language=fr"] = 200 to """{"episodes":[{"episode_number":1,"name":"Bon voyage"},
+            {"episode_number":2,"name":"Épisode 2"},{"episode_number":3,"name":"Épisode 3"}]}"""
+        responses["/tv/615/season/2?language=en"] = 200 to """{"episodes":[{"episode_number":1,"name":"I Second That Emotion"},
+            {"episode_number":2,"name":"Brannigan"},{"episode_number":3,"name":"Episode 3"}]}"""
+        assertEquals(mapOf(1 to "Bon voyage", 2 to "Brannigan"), tmdb.episodeNames(615, 2))
+        assertEquals(emptyMap<Int, String>(), tmdb.episodeNames(615, 9)) // unknown season
+    }
+
     @Test fun unknownTitleAndRefusedKey() {
         responses["query=Rien"] = 200 to """{"results":[]}"""
         responses["query=Interdit"] = 401 to "{}"
