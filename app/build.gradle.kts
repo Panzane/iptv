@@ -12,8 +12,8 @@ android {
         applicationId = "com.panzane.iptv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.9.0"
+        versionCode = 13
+        versionName = "0.9.1"
 
         // Also kept outside the repo. Without it, the app asks for a key in its settings.
         val tmdbKey = providers.gradleProperty("IPTVPLAYER_TMDB_KEY").getOrElse("")
