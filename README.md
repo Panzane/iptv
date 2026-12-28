@@ -17,7 +17,7 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
   Appui long sur un profil, ou « Gérer les profils », pour le modifier ou le supprimer. La playlist et les réglages sont communs.
 - **Export et import des favoris** du profil en cours, dans les réglages : pour les garder ou les passer à un autre profil ou appareil. Le fichier ne contient pas les identifiants de la playlist ; les titres sont retrouvés par leur nom.
 - **Synchronisation entre appareils** : profils, favoris, lectures en cours et épisodes vus, par le Wi-Fi et sans serveur. On associe les appareils une fois avec un code (Réglages), puis ils s'échangent leurs nouveautés, chiffrées, quand l'appli y est ouverte en même temps. Avec trois appareils ou plus, chacun transmet aussi celles des autres. Ils doivent utiliser la même playlist.
-- **En cours de lecture** : les films et séries commencés, en tête de leur onglet, du plus récent au plus ancien ; une série y reste tant qu'il y a un épisode à suivre. Appui long pour en retirer un.
+- **En cours de lecture** : les films et séries commencés, dans leur propre catégorie « En cours », après les favoris, du plus récent au plus ancien ; une série y reste tant qu'il y a un épisode à suivre. Appui long pour en retirer un.
 - **Suivi des séries** : épisodes vus cochés tout seuls au générique, sur le téléphone comme sur la TV, et reprise au bon épisode ;
   le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
 - **Programme en cours et suivant** affichés en arrivant sur une chaîne et avec les commandes du lecteur, et programme en cours sous chaque chaîne de la liste, si le fournisseur a un guide (Xtream Codes).
