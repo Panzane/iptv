@@ -3,6 +3,7 @@ package com.panzane.iptv.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -65,9 +67,12 @@ import com.panzane.iptv.data.TitleInfo
 fun TitlePage(favoriteKey: String?, scrolled: () -> Int, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
     val repo = LocalContext.current.app.repository
     val favs by repo.favorites.collectAsState()
+    // The content goes under the bar: the remote doesn't find it below the buttons by itself
+    val below = remember { FocusRequester() }
     Scaffold(
         topBar = {
             TopAppBar(
+                modifier = Modifier.focusProperties { down = below },
                 title = {},
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
@@ -85,7 +90,7 @@ fun TitlePage(favoriteKey: String?, scrolled: () -> Int, onBack: () -> Unit, con
                 ),
             )
         },
-        content = content,
+        content = { padding -> Box(Modifier.focusRequester(below).focusGroup()) { content(padding) } },
     )
 }
 
