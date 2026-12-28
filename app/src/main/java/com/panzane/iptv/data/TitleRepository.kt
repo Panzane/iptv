@@ -8,12 +8,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -76,7 +78,20 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
         if (old.isNotEmpty()) recommendations.edit().apply { old.forEach(::remove) }.apply()
     }
 
+    private val _movieVersions = MutableStateFlow<MovieVersions?>(null)
+    /** Null until the playlist and what is known about its titles are loaded. */
+    val movieVersions: StateFlow<MovieVersions?> = _movieVersions.asStateFlow()
+
     init {
+        playlist.versionsOf = { _movieVersions.value?.of(it) ?: listOf(it) }
+        scope.launch {
+            loaded.join()
+            combine(playlist.state, _titles, ::Pair).conflate().collect { (state, titles) ->
+                if (state !is LibraryState.Ready) return@collect
+                _movieVersions.value = MovieVersions.find(state.library.movies, ::query) { titles[query(it).key] }
+                delay(VERSIONS_MS) // titles keep coming while the playlist is being looked up
+            }
+        }
         scope.launch {
             loaded.join()
             var handledStarts = 0
@@ -280,6 +295,7 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
         /** The key this app was built with, if any: nothing to enter in the settings then. */
         val BUILT_IN_KEY: String? = BuildConfig.TMDB_KEY.ifEmpty { null }
 
+        private const val VERSIONS_MS = 2_000L
         private const val KEY_API = "tmdb_key"
         private const val KEY_POPULAR = "popular_"
         private const val KEY_POPULAR_DATE = "popular_date"

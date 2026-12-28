@@ -64,9 +64,11 @@ import com.panzane.iptv.data.TitleInfo
 /** The frame of a movie's or show's page: the buttons are over the picture, then on a bar once the text [scrolled] under them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TitlePage(favoriteKey: String?, scrolled: () -> Int, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
-    val repo = LocalContext.current.app.repository
-    val favs by repo.favorites.collectAsState()
+fun TitlePage(
+    /** Null when there is nothing to add to the favorites. */
+    favorite: Boolean?, onToggleFavorite: () -> Unit,
+    scrolled: () -> Int, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit,
+) {
     // The content goes under the bar: the remote doesn't find it below the buttons by itself
     val below = remember { FocusRequester() }
     Scaffold(
@@ -76,11 +78,10 @@ fun TitlePage(favoriteKey: String?, scrolled: () -> Int, onBack: () -> Unit, con
                 title = {},
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
-                    if (favoriteKey != null) {
-                        val fav = favoriteKey in favs
-                        IconButton(onClick = { repo.toggleFavorite(favoriteKey) }) {
-                            Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, "Favori",
-                                tint = if (fav) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface)
+                    if (favorite != null) {
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(if (favorite) Icons.Default.Star else Icons.Default.StarBorder, "Favori",
+                                tint = if (favorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     CastButton()

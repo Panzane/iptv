@@ -102,6 +102,7 @@ import com.panzane.iptv.data.Series
 import com.panzane.iptv.data.SortOrder
 import com.panzane.iptv.data.TitleQuery
 import com.panzane.iptv.data.favoriteChannels
+import com.panzane.iptv.data.isFavorite
 import com.panzane.iptv.data.moviesInProgress
 import com.panzane.iptv.data.nextEpisode
 import com.panzane.iptv.data.seriesInProgress
@@ -463,19 +464,21 @@ private fun MoviesTab(lib: Library, query: String, onOpen: (Entry) -> Unit) {
     val favorites = remember(lib, favs) { lib.movies.filter { it.url in favs } }
     val source = if (group == FAVORITES) favorites else lib.movies
     val filtered = rememberFiltered(source, query, group.takeIf { it != FAVORITES && it != IN_PROGRESS }, Entry::name, Entry::group)
-    val items = rememberBrowsed(ContentType.MOVIE, filtered, browsing, Entry::name, titleRepo::query)
+    val versions by titleRepo.movieVersions.collectAsState()
+    val once = remember(filtered, versions) { filtered?.let { versions?.distinct(it) } }
+    val items = rememberBrowsed(ContentType.MOVIE, once, browsing, Entry::name, titleRepo::query)
     val played by repo.played.collectAsState()
-    val inProgress by produceState<List<Entry>?>(null, lib, played) {
-        value = withContext(Dispatchers.Default) { lib.moviesInProgress(played) }
+    val inProgress by produceState<List<Entry>?>(null, lib, played, versions) {
+        value = versions?.let { withContext(Dispatchers.Default) { it.distinct(lib.moviesInProgress(played)) } }
     }
     Column {
         GroupChips(lib.movieGroups, group, inProgress = !inProgress.isNullOrEmpty()) { group = it }
         if (group != IN_PROGRESS) BrowseBar(ContentType.MOVIE, browsing) { sort = it.sort; genre = it.genre }
         when {
-            group == IN_PROGRESS -> InProgressGrid(inProgress, query, Entry::name, Entry::url, Entry::url, returnFocus,
-                onRemove = { repo.dismiss(listOf(it)) }) { e, modifier, onLongClick ->
+            group == IN_PROGRESS -> InProgressGrid(inProgress, query, Entry::name, Entry::url, { versions.isFavorite(it, favs) }, repo::toggleFavorite, returnFocus,
+                onRemove = { repo.dismiss(repo.versionsOf(it)) }) { e, modifier, onLongClick ->
                 val info = titles[titleRepo.query(e).key]
-                PosterCard(e.name, posters(info, e.logo), e.url in favs, modifier, rating = info?.rating,
+                PosterCard(e.name, posters(info, e.logo), versions.isFavorite(e, favs), modifier, rating = info?.rating,
                     subtitle = "Arrêté à ${formatDuration(repo.resumePosition(e.url))}",
                     onClick = { returnFocus.open(IN_PROGRESS + e.url); onOpen(e) }, onLongClick = onLongClick)
             }
@@ -488,8 +491,13 @@ private fun MoviesTab(lib: Library, query: String, onOpen: (Entry) -> Unit) {
             else -> key(browsing.sort, browsing.genre) { PosterGrid(items) {
                 items(items, key = { it.id }) { e ->
                     val info = titles[titleRepo.query(e).key]
-                    PosterCard(e.name, posters(info, e.logo), e.url in favs, returnFocus.modifier(e.url), rating = info?.rating,
-                        onClick = { returnFocus.open(e.url); onOpen(e) }, onLongClick = { repo.toggleFavorite(e.url) })
+                    val count = versions?.of(e)?.size ?: 1
+                    val query = titleRepo.query(e)
+                    // The playlist's title tells the language and quality of a single version
+                    PosterCard(if (count > 1) info?.title ?: query.names.first() else e.name, posters(info, e.logo),
+                        versions.isFavorite(e, favs), returnFocus.modifier(e.url), rating = info?.rating,
+                        subtitle = if (count > 1) listOfNotNull(query.year ?: info?.year, "$count versions").joinToString(" · ") else null,
+                        onClick = { returnFocus.open(e.url); onOpen(e) }, onLongClick = { repo.toggleFavorite(e) })
                 }
             } }
         }
@@ -522,7 +530,7 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
         GroupChips(lib.seriesGroups, group, inProgress = !inProgress.isNullOrEmpty()) { group = it }
         if (group != IN_PROGRESS) BrowseBar(ContentType.SERIES, browsing) { sort = it.sort; genre = it.genre }
         when {
-            group == IN_PROGRESS -> InProgressGrid(inProgress, query, Series::name, Series::name, ::seriesKey, returnFocus,
+            group == IN_PROGRESS -> InProgressGrid(inProgress, query, Series::name, Series::name, { seriesKey(it) in favs }, { repo.toggleFavorite(seriesKey(it)) }, returnFocus,
                 onRemove = { repo.dismiss(it.episodes) }) { s, modifier, onLongClick ->
                 val info = titles[titleRepo.query(s).key]
                 val next = s.nextEpisode(watched, repo::resumePosition)
@@ -553,7 +561,8 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
 /** What was started and not finished, last played first. [card] gets what to do on a long press. */
 @Composable
 private fun <T> InProgressGrid(
-    inProgress: List<T>?, query: String, name: (T) -> String, key: (T) -> String, favoriteKey: (T) -> String, returnFocus: ReturnFocus,
+    inProgress: List<T>?, query: String, name: (T) -> String, key: (T) -> String,
+    isFavorite: (T) -> Boolean, onToggleFavorite: (T) -> Unit, returnFocus: ReturnFocus,
     onRemove: (T) -> Unit, card: @Composable (T, Modifier, onLongClick: () -> Unit) -> Unit,
 ) {
     val shown = remember(inProgress, query) {
@@ -561,8 +570,6 @@ private fun <T> InProgressGrid(
         inProgress?.filter { search == null || SearchKey(name(it)).matches(search) }
     } ?: return
     if (shown.isEmpty()) return EmptyState(if (inProgress.isNullOrEmpty()) "Rien en cours de lecture" else "Aucun résultat")
-    val repo = LocalContext.current.app.repository
-    val favs by repo.favorites.collectAsState()
     val input = LocalInputModeManager.current
     var menuFor by remember { mutableStateOf<String?>(null) }
     var focusNext by remember { mutableStateOf<String?>(null) }
@@ -591,8 +598,8 @@ private fun <T> InProgressGrid(
                         onRemove(item)
                     })
                     DropdownMenuItem(
-                        text = { Text(if (favoriteKey(item) in favs) "Retirer des favoris" else "Ajouter aux favoris") },
-                        onClick = { menuFor = null; repo.toggleFavorite(favoriteKey(item)) },
+                        text = { Text(if (isFavorite(item)) "Retirer des favoris" else "Ajouter aux favoris") },
+                        onClick = { menuFor = null; onToggleFavorite(item) },
                     )
                 }
             }

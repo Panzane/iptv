@@ -14,7 +14,10 @@ interface ChangeLog {
 }
 
 /** The favourites of a profile, and how far it is in the movies and shows. */
-class UserData(context: Context, val profileId: Int, private val library: () -> Library, private val changes: () -> ChangeLog?) {
+class UserData(
+    context: Context, val profileId: Int, private val library: () -> Library,
+    private val versionsOf: (Entry) -> List<Entry>, private val changes: () -> ChangeLog?,
+) {
     // The first profile keeps the files from before profiles existed
     private val suffix = if (profileId == ProfileRepository.FIRST_ID) "" else "_$profileId"
     private val prefs = context.getSharedPreferences(if (suffix.isEmpty()) "iptv" else "favorites$suffix", Context.MODE_PRIVATE)
@@ -91,6 +94,8 @@ class UserData(context: Context, val profileId: Int, private val library: () -> 
         if (finished && entry.type == ContentType.SERIES && entry.url !in _watched.value) setWatched(listOf(entry), true)
         else setPlayed(listOf(entry.url), if (stopped || entry.url in _watched.value) System.currentTimeMillis() else null)
         changes()?.progress(this, listOf(entry.url))
+        // The last version of a movie that was played is the one to go on with
+        if (entry.type == ContentType.MOVIE && (stopped || finished)) dismiss(versionsOf(entry).filter { it.url != entry.url })
     }
 
     // --- Watched episodes (by URL, like favourites) ---
@@ -108,7 +113,8 @@ class UserData(context: Context, val profileId: Int, private val library: () -> 
 
     /** Takes a movie, or the episodes of a show, off the "En cours de lecture" list. Where they were stopped is kept. */
     fun dismiss(entries: List<Entry>) {
-        val urls = entries.map { it.url }.filter { it in _played.value }
+        val urls = entries.map { it.url }.filter { (_played.value[it] ?: DISMISSED) != DISMISSED }
+        if (urls.isEmpty()) return
         setPlayed(urls, DISMISSED)
         changes()?.progress(this, urls)
     }

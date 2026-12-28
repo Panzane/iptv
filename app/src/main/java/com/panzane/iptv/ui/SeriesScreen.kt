@@ -69,7 +69,7 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
     val columns = if (isWideScreen()) 6 else 3
 
     TitlePage(
-        series?.let(::seriesKey),
+        series?.let { seriesKey(it) in favs }, { series?.let { repo.toggleFavorite(seriesKey(it)) } },
         { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset },
         onBack,
     ) { padding ->

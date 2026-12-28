@@ -231,7 +231,9 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     private val users = ConcurrentHashMap<Int, UserData>()
     val user: UserData get() = userOf(profiles.current.value)
     fun userOf(profile: Profile) = userOf(profile.id)
-    fun userOf(profileId: Int): UserData = users.computeIfAbsent(profileId) { UserData(context, it, { library }, { changes }) }
+    fun userOf(profileId: Int): UserData = users.computeIfAbsent(profileId) { UserData(context, it, { library }, { versionsOf(it) }, { changes }) }
+    /** All the versions of a movie, itself included: see [MovieVersions]. */
+    @Volatile var versionsOf: (Entry) -> List<Entry> = { listOf(it) }
     /** Set when the devices are kept in sync. */
     @Volatile var changes: ChangeLog? = null
 
@@ -240,6 +242,11 @@ class PlaylistRepository(private val context: Context, private val http: OkHttpC
     val watched get() = user.watched
     val played get() = user.played
     fun toggleFavorite(key: String) = user.toggleFavorite(key)
+    /** A movie is a favorite when any of its versions is. */
+    fun toggleFavorite(movie: Entry) {
+        val marked = versionsOf(movie).map { it.url }.filter { it in favorites.value }
+        marked.ifEmpty { listOf(movie.url) }.forEach(::toggleFavorite)
+    }
     fun addFavorites(keys: List<String>): Int = user.addFavorites(keys)
     fun arrangeFavorites(channels: List<Entry>) = user.arrangeFavorites(channels)
     fun resumePosition(url: String): Long = user.resumePosition(url)
