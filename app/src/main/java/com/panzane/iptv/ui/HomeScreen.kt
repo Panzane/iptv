@@ -144,6 +144,8 @@ fun HomeScreen(
     var tab by rememberSaveable { mutableStateOf(Tab.LIVE) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    // Only when the search is opened: the keyboard must not come back with the results, after the player
+    var typeNow by remember { mutableStateOf(false) }
 
     val wide = isWideScreen()
     Row(Modifier.fillMaxSize()) {
@@ -160,23 +162,27 @@ fun HomeScreen(
             TopAppBar(
                 title = {
                     if (searching) {
-                        TextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = { Text("Rechercher dans ${tab.label}") },
-                            singleLine = true,
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        RemoteField(typeNow) { readOnly, modifier ->
+                            TextField(
+                                value = query,
+                                readOnly = readOnly,
+                                onValueChange = { query = it },
+                                placeholder = { Text("Rechercher dans ${tab.label}") },
+                                singleLine = true,
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                ),
+                                modifier = Modifier.fillMaxWidth().then(modifier),
+                            )
+                        }
+                        LaunchedEffect(Unit) { typeNow = false }
                     } else {
                         Text(tab.label)
                     }
                 },
                 actions = {
-                    IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
+                    IconButton(onClick = { searching = !searching; typeNow = searching; if (!searching) query = "" }) {
                         Icon(if (searching) Icons.Default.Close else Icons.Default.Search, "Rechercher")
                     }
                     CastButton()

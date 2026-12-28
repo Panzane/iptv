@@ -106,17 +106,23 @@ object MarginAroundFocus : BringIntoViewSpec {
 
 /**
  * A text field the remote can go past: the keyboard only opens with OK, not as soon as the field is selected.
- * [field] gets whether it is read only, and what to add to its modifier.
+ * [field] gets whether it is read only, and what to add to its modifier. [typeNow]: selects it at first, with the keyboard.
  */
 @Composable
-fun RemoteField(field: @Composable (readOnly: Boolean, modifier: Modifier) -> Unit) {
+fun RemoteField(typeNow: Boolean = false, field: @Composable (readOnly: Boolean, modifier: Modifier) -> Unit) {
     val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var editing by remember { mutableStateOf(false) }
     var touched by remember { mutableStateOf(false) }
     if (editing) LaunchedEffect(Unit) { keyboard?.show() }
+    val requester = remember { FocusRequester() }
+    if (typeNow) LaunchedEffect(Unit) {
+        requester.requestFocus()
+        editing = true
+    }
     val modifier = Modifier
+        .focusRequester(requester)
         // Typing on a keyboard doesn't make a field that was touched read only
         .onFocusChanged { if (!it.hasFocus) { editing = false; touched = false } else if (!remote) touched = true }
         .onPreviewKeyEvent { event ->
