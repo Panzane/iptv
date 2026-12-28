@@ -3,7 +3,7 @@
 Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Chromecast **et** TV DLNA).
 
 ## Fonctionnalités
-- **Mises à jour des données** : playlist (si elle vient d'une URL, en Wi-Fi ou Ethernet), notes, classement et titres similaires une fois par semaine ; programmes une fois par jour pour chaque chaîne regardée. « Actualiser », dans les réglages, recharge tout de suite la playlist et les programmes.
+- **Mises à jour des données** : playlist (si elle vient d'une URL, en Wi-Fi ou Ethernet), notes, classement et titres similaires une fois par semaine ; programmes une fois par jour pour chaque chaîne regardée ou affichée dans la liste du lecteur. « Actualiser », dans les réglages, recharge tout de suite la playlist et les programmes.
 - **Playlist** : URL (actualisable), fichier `.m3u` du téléphone, ou identifiants Xtream Codes (serveur / identifiant / mot de passe).
 - **Tri automatique** en 3 onglets : TV en direct, Films, Séries.
   - Xtream (`/movie/…`, `/series/…`), `group-title` (VOD, Films, Séries…), motif `S01E02` / `1x02`, extension (`.mp4`, `.mkv`…).
@@ -20,9 +20,9 @@ Lecteur IPTV pour Android à partir d'une playlist M3U, avec cast vers la TV (Ch
 - **En cours de lecture** : les films et séries commencés, en tête de leur onglet, du plus récent au plus ancien ; une série y reste tant qu'il y a un épisode à suivre. Appui long pour en retirer un.
 - **Suivi des séries** : épisodes vus cochés tout seuls au générique, sur le téléphone comme sur la TV, et reprise au bon épisode ;
   le menu ⋮ d'un épisode permet de le cocher à la main, ou de cocher tout ce qui précède.
-- **Programme en cours et suivant** affichés en arrivant sur une chaîne et avec les commandes du lecteur, si le fournisseur a un guide (Xtream Codes).
+- **Programme en cours et suivant** affichés en arrivant sur une chaîne et avec les commandes du lecteur, et programme en cours sous chaque chaîne de la liste, si le fournisseur a un guide (Xtream Codes).
 - **Replay** : si le fournisseur le propose (Xtream Codes), chaînes concernées, jours disponibles et émissions passées à revoir, avec pause et avance rapide. Sans guide, une tranche par heure.
-- **Android TV** (Shield…) : l'appli apparaît sur l'écran d'accueil et s'utilise entièrement à la télécommande (menu à gauche, cadre blanc autour de la sélection). Pendant une chaîne, haut et bas changent de chaîne, OK affiche les commandes (langue, sous-titres…) et Retour les ferme. Sans les commandes, Retour ouvre la liste des chaînes à gauche ; un second Retour revient à la grille, sur la dernière chaîne regardée.
+- **Android TV** (Shield…) : l'appli apparaît sur l'écran d'accueil et s'utilise entièrement à la télécommande (menu à gauche, cadre blanc autour de la sélection). Pendant une chaîne, haut et bas changent de chaîne, OK affiche les commandes (langue, sous-titres…) et Retour les ferme. Sans les commandes, Retour ouvre la liste des chaînes à gauche, où gauche et droite passent d'une catégorie à l'autre (favoris compris), et qui se referme après 10 secondes sans rien faire ; un second Retour revient à la grille, sur la dernière chaîne regardée.
 - **Mises à jour** : l'appli cherche les nouvelles versions sur GitHub à l'ouverture, puis les télécharge et lance leur installation. Recherche manuelle dans les réglages.
 - **Cast** (bouton en haut de chaque écran) :
   - **Google Cast** : Chromecast, Google TV, Android TV, TV avec Chromecast intégré (Default Media Receiver, rien à enregistrer chez Google).

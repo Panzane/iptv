@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -45,6 +47,8 @@ class ReplayRepository(context: Context, http: OkHttpClient, private val playlis
         override fun removeEldestEntry(eldest: Map.Entry<Int, Guide>) = size > 30
     }
     private var guidesOf: String? = null
+    /** The list of channels asks for several guides at once: not too many for the provider. */
+    private val guideRequests = Semaphore(3)
 
     /** The programmes opened in the player, by address: they aren't in the playlist. */
     private val opened = LinkedHashMap<String, Entry>()
@@ -125,7 +129,7 @@ class ReplayRepository(context: Context, http: OkHttpClient, private val playlis
         }
     }
 
-    // ---- guides: asked once a day for each channel that is watched, all of them at once would be huge
+    // ---- guides: asked once a day for each channel that is watched or shown in the list of the player, all of them at once would be huge
 
     private fun isFresh(guide: Guide) = System.currentTimeMillis() / 1000 - guide.fetchedAt in 0 until GUIDE_SECONDS
 
@@ -144,7 +148,7 @@ class ReplayRepository(context: Context, http: OkHttpClient, private val playlis
         if (known != null && isFresh(known)) return known.also { guides[streamId] = it }
         delay(wait)
         val body = try {
-            get(account.apiUrl("get_simple_data_table", streamId))
+            guideRequests.withPermit { get(account.apiUrl("get_simple_data_table", streamId)) }
         } catch (e: IOException) {
             return known ?: throw e
         }
@@ -158,7 +162,7 @@ class ReplayRepository(context: Context, http: OkHttpClient, private val playlis
         }.also { guides[streamId] = it }
     }
 
-    /** Those of another account, and those of channels no longer watched. */
+    /** Those of another account, and those of channels no longer watched nor shown. */
     private fun cleanGuides(owner: String) {
         guidesDir.listFiles()?.filter { it.name != owner }?.forEach { it.deleteRecursively() }
         val oldest = System.currentTimeMillis() - 7 * GUIDE_SECONDS * 1000

@@ -48,7 +48,8 @@ class Library(
         }
         .sortedBy { it.name.lowercase() }
 
-    val liveGroups: List<String> = live.map { it.group }.distinct()
+    val liveByGroup: Map<String, List<Entry>> = live.groupBy { it.group }
+    val liveGroups: List<String> = liveByGroup.keys.toList()
     val movieGroups: List<String> = movies.map { it.group }.distinct()
     val seriesGroups: List<String> = series.map { it.group }.distinct()
 

@@ -124,15 +124,19 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+/** [onChannel] gets each channel watched, and its category when another one was chosen here. */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry) -> Unit, onBack: () -> Unit) {
+fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry, category: String?) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.app
     val repo = app.repository
     val hub = app.castHub
     val library = repo.library
     var currentId by rememberSaveable { mutableIntStateOf(entryId) }
+    // The one zapping goes through: null for the group of the channel that was opened
+    val initialCategory = if (fromFavorites) FAVORITES else null
+    var category by rememberSaveable { mutableStateOf(initialCategory) }
     val entry = library.entry(currentId) ?: app.replay.entry(currentId)
     val connected by hub.connected.collectAsState()
     val remote by hub.remote.collectAsState()
@@ -142,14 +146,19 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry) -> Uni
         return
     }
 
-    LaunchedEffect(entry.id) { if (entry.isLive) onChannel(entry) }
+    LaunchedEffect(entry.id, category) { if (entry.isLive) onChannel(entry, category.takeIf { it != initialCategory }) }
 
-    // Channels of the same group, or the favorites when opened from there (zapping), or episodes of the same series (next episode).
-    val siblings = remember(entry.id) {
+    // For a channel, those to choose from: the favorites if any, then each group
+    val categories = remember(entry.id) {
+        if (!entry.isLive) return@remember emptyList()
+        val favorites = library.favoriteChannels(repo.favorites.value, repo.favoriteOrder.value)
+        listOfNotNull(ChannelCategory(FAVORITES, favorites).takeIf { favorites.isNotEmpty() }) +
+            library.liveByGroup.map { (group, channels) -> ChannelCategory(group, channels) }
+    }
+    // Channels of the category (zapping), or episodes of the same series (next episode).
+    val siblings = remember(entry.id, category) {
         when (entry.type) {
-            ContentType.LIVE ->
-                if (fromFavorites) library.favoriteChannels(repo.favorites.value, repo.favoriteOrder.value)
-                else library.live.filter { it.group == entry.group }
+            ContentType.LIVE -> categories.find { it.key == (category ?: entry.group) }?.channels.orEmpty()
             ContentType.SERIES -> library.series(entry.seriesName ?: entry.name)?.episodes ?: listOf(entry)
             ContentType.MOVIE -> listOf(entry)
         }
@@ -284,15 +293,7 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry) -> Uni
         }
     }
 
-    // What is on this channel, until the programme changes
-    val onAir by produceState<NowNext?>(null, entry.id) {
-        value = null
-        while (entry.isLive) {
-            value = app.replay.nowNext(entry)
-            val change = value?.let { it.current?.stop ?: it.next?.start } ?: break
-            delay((change * 1000 - System.currentTimeMillis()).coerceAtLeast(0) + 1_000)
-        }
-    }
+    val onAir = rememberNowNext(entry)
 
     // The playlist only has the name of the show
     val show = entry.seriesName?.takeIf { entry.type == ContentType.SERIES }?.let(library::series)
@@ -315,8 +316,11 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry) -> Uni
     } else {
         LocalPlayer(
             player = player, entry = entry, episodeName = episodeName, onAir = onAir, error = error,
-            channels = if (entry.isLive) siblings else emptyList(),
-            onChannel = { currentId = it.id },
+            categories = categories, category = category ?: entry.group,
+            onChannel = { channel, chosen ->
+                if (chosen != (category ?: entry.group)) category = chosen
+                currentId = channel.id
+            },
             hasPrevious = previous != null, hasNext = next != null,
             onPrevious = { previous?.let { currentId = it.id } },
             onNext = { next?.let { currentId = it.id } },
@@ -333,6 +337,7 @@ private val ARROWS_AND_OK = setOf(
 private val LEFT_AND_RIGHT = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
 private const val SAVE_EVERY_MS = 30_000L
 private const val CHANNEL_NAME_MS = 4_000L
+private const val CHANNEL_LIST_MS = 10_000L
 private val MEDIA_KEYS = setOf(
     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
     KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
@@ -361,7 +366,7 @@ private fun FullscreenEffect(enabled: Boolean) {
 @Composable
 private fun LocalPlayer(
     player: ExoPlayer, entry: Entry, episodeName: String?, onAir: NowNext?, error: String?,
-    channels: List<Entry>, onChannel: (Entry) -> Unit,
+    categories: List<ChannelCategory>, category: String, onChannel: (Entry, category: String) -> Unit,
     hasPrevious: Boolean, hasNext: Boolean,
     onPrevious: () -> Unit, onNext: () -> Unit, onRetry: () -> Unit, onBack: () -> Unit,
 ) {
@@ -372,12 +377,27 @@ private fun LocalPlayer(
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     // Back hides the controls, then shows the channels if there are any, then leaves
     var choosing by remember { mutableStateOf(false) }
+    var shownCategory by remember { mutableIntStateOf(0) }
+    // The list closes by itself when nothing is done: counts the keys and touches it gets
+    var listActions by remember { mutableIntStateOf(0) }
+    if (choosing) LaunchedEffect(listActions) {
+        delay(CHANNEL_LIST_MS)
+        choosing = false
+    }
+    val categoryCount by rememberUpdatedState(categories.size)
+    fun choose() {
+        shownCategory = categories.indexOfFirst { it.key == category }.coerceAtLeast(0)
+        choosing = true
+    }
+    fun moveCategory(by: Int) {
+        shownCategory = (shownCategory + by).mod(categoryCount)
+    }
     val closing = controlsVisible && error == null && !choosing
     BackHandler(closing) {
         playerView?.hideController()
         controlsVisible = false
     }
-    BackHandler(channels.isNotEmpty() && !choosing && !closing) { choosing = true }
+    BackHandler(categories.isNotEmpty() && !choosing && !closing) { choose() }
     val currentError by rememberUpdatedState(error)
     val isLive by rememberUpdatedState(entry.isLive)
     val goToPrevious by rememberUpdatedState(onPrevious)
@@ -387,6 +407,7 @@ private fun LocalPlayer(
     DisposableEffect(activity, playerView) {
         val view = playerView
         activity?.onKey = { event ->
+            if (choosing) listActions++
             val zap = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> goToPrevious
                 KeyEvent.KEYCODE_DPAD_DOWN -> goToNext
@@ -394,7 +415,11 @@ private fun LocalPlayer(
             }
             when {
                 view == null -> false
-                choosing && event.keyCode in ARROWS_AND_OK -> event.keyCode in LEFT_AND_RIGHT // the list gets the others
+                choosing && event.keyCode in LEFT_AND_RIGHT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) moveCategory(if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+                    true
+                }
+                choosing && event.keyCode in ARROWS_AND_OK -> false // for the list
                 // Also when a channel doesn't work, to move on to another one
                 isLive && zap != null && !view.isControllerFullyVisible -> {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) zap()
@@ -463,7 +488,7 @@ private fun LocalPlayer(
                 Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).systemBarsPadding().padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { if (channels.isNotEmpty()) choosing = true else onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) }
+                IconButton(onClick = { if (categories.isNotEmpty()) choose() else onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) }
                 Column(Modifier.weight(1f)) {
                     Text(entry.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium)
@@ -500,7 +525,15 @@ private fun LocalPlayer(
             }
         }
         if (choosing) {
-            ChannelList(channels, entry.id, onSelect = { choosing = false; onChannel(it) }, onDismiss = { choosing = false })
+            // There may be fewer of them since it opened, if the favorites were emptied from another device
+            val shown = categories[shownCategory.coerceAtMost(categories.lastIndex)]
+            ChannelList(
+                shown, entry.id,
+                onMove = if (categories.size > 1) ::moveCategory else null,
+                onSelect = { choosing = false; onChannel(it, shown.key) },
+                onDismiss = { choosing = false },
+                onTouch = { listActions++ },
+            )
         } else if (error != null) {
             Column(
                 Modifier.align(Alignment.Center).padding(32.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
@@ -519,6 +552,21 @@ private fun LocalPlayer(
             }
         }
     }
+}
+
+/** What is on this channel, kept up to date when the programme changes. Null when unknown, or not a channel. */
+@Composable
+fun rememberNowNext(entry: Entry): NowNext? {
+    val replay = LocalContext.current.app.replay
+    val onAir by produceState<NowNext?>(null, entry.id) {
+        value = null
+        while (entry.isLive) {
+            value = replay.nowNext(entry)
+            val change = value?.let { it.current?.stop ?: it.next?.start } ?: break
+            delay((change * 1000 - System.currentTimeMillis()).coerceAtLeast(0) + 1_000)
+        }
+    }
+    return onAir
 }
 
 private val HOUR = DateTimeFormatter.ofPattern("HH:mm")

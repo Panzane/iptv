@@ -52,6 +52,8 @@ object Routes {
 
 /** Left to the home screen by the player: the address of the channel watched last. */
 private const val LAST_CHANNEL = "lastChannel"
+/** With it, its category when another one was chosen in the player. */
+private const val LAST_CATEGORY = "lastCategory"
 
 /** Asks who is watching when there are several profiles, then shows the app for that one. */
 @Composable
@@ -99,6 +101,7 @@ private fun AppScreens(onChooseProfile: () -> Unit) {
                         else -> HomeScreen(
                             onOpenChannel = { e, fromFavorites -> nav.navigate(Routes.player(e.id, fromFavorites)) },
                             takeLastChannel = { home.savedStateHandle.remove<String>(LAST_CHANNEL) },
+                            takeLastCategory = { home.savedStateHandle.remove<String>(LAST_CATEGORY) },
                             onOpenMovie = { nav.navigate(Routes.movie(it.id)) },
                             onOpenSeries = { nav.navigate(Routes.series(it.name)) },
                             onOpenReplay = { nav.navigate(Routes.replay(it.id)) },
@@ -163,9 +166,12 @@ private fun AppScreens(onChooseProfile: () -> Unit) {
                     PlayerScreen(
                         entryId = back.arguments?.getInt("id") ?: 0,
                         fromFavorites = back.arguments?.getBoolean("favorites") ?: false,
-                        onChannel = { channel ->
+                        onChannel = { channel, category ->
                             nav.previousBackStackEntry?.takeIf { it.destination.route == Routes.HOME }
-                                ?.savedStateHandle?.set(LAST_CHANNEL, channel.url)
+                                ?.savedStateHandle?.let {
+                                    it[LAST_CHANNEL] = channel.url
+                                    it[LAST_CATEGORY] = category
+                                }
                         },
                         onBack = { nav.popBackStack() },
                     )

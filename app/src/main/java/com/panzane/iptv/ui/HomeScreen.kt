@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -65,6 +66,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -108,6 +110,7 @@ import com.panzane.iptv.data.seriesKey
 import com.panzane.iptv.data.sortedByOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -119,13 +122,14 @@ enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 /** The favorites, chosen like a category. Not a name a playlist could use for one of its own. */
-private const val FAVORITES = "\u0000favorites"
+internal const val FAVORITES = "\u0000favorites"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onOpenChannel: (Entry, fromFavorites: Boolean) -> Unit,
     takeLastChannel: () -> String?,
+    takeLastCategory: () -> String?,
     onOpenMovie: (Entry) -> Unit,
     onOpenSeries: (Series) -> Unit,
     onOpenReplay: (Entry) -> Unit,
@@ -210,7 +214,7 @@ fun HomeScreen(
                 }
             } else {
                 when (tab) {
-                    Tab.LIVE -> LiveTab(lib, query, takeLastChannel, onOpenChannel)
+                    Tab.LIVE -> LiveTab(lib, query, takeLastChannel, takeLastCategory, onOpenChannel)
                     Tab.MOVIES -> MoviesTab(lib, query, onOpenMovie)
                     Tab.SERIES -> SeriesTab(lib, query, onOpenSeries)
                     Tab.REPLAY -> ReplayTab(lib, query, onOpenReplay)
@@ -308,10 +312,26 @@ private fun BrowseBar(type: ContentType, browsing: Browsing, onChange: (Browsing
 }
 
 @Composable
-private fun GroupChips(groups: List<String>, selected: String?, withAll: Boolean = true, onSelect: (String?) -> Unit) {
+private fun GroupChips(
+    groups: List<String>, selected: String?, withAll: Boolean = true,
+    /** Scrolls to the selected one at first: it was not chosen here. */
+    reveal: Boolean = false,
+    onSelect: (String?) -> Unit,
+) {
     if (groups.isEmpty()) return
     val default = if (withAll) null else FAVORITES
+    val row = rememberLazyListState()
+    val current by rememberUpdatedState(selected)
+    if (reveal) LaunchedEffect(Unit) {
+        val before = if (withAll) 2 else 1 // "Tout" and "Favoris"
+        // Again when the width changes: the screen only turns back upright after leaving the player
+        snapshotFlow { row.layoutInfo.viewportSize.width }.filter { it > 0 }.collect {
+            val index = if (current == FAVORITES) before - 1 else groups.indexOf(current) + before
+            if (row.layoutInfo.visibleItemsInfo.none { it.index == index }) row.scrollToItem(index)
+        }
+    }
     LazyRow(
+        state = row,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -340,13 +360,19 @@ private fun EmptyState(text: String) {
 // ---------------------------------------------------------------- tabs
 
 @Composable
-private fun LiveTab(lib: Library, query: String, takeLastChannel: () -> String?, onOpen: (Entry, fromFavorites: Boolean) -> Unit) {
+private fun LiveTab(
+    lib: Library, query: String,
+    takeLastChannel: () -> String?, takeLastCategory: () -> String?,
+    onOpen: (Entry, fromFavorites: Boolean) -> Unit,
+) {
     val repo = LocalContext.current.app.repository
     val favs by repo.favorites.collectAsState()
     val order by repo.favoriteOrder.collectAsState()
     val favorites = remember(lib, favs, order) { lib.favoriteChannels(favs, order) }
     // Opens on the first category as long as there is no favorite to show
     var group by rememberSaveable { mutableStateOf(if (favorites.isEmpty()) lib.liveGroups.firstOrNull() ?: FAVORITES else FAVORITES) }
+    // Back from the player after changing category there. The results of a search stay as they were
+    val moved = remember { takeLastCategory()?.takeIf { query.isBlank() }?.also { group = it } != null }
     val returnFocus = rememberReturnFocus()
     // There is no "Tout" here: a search made from the favorites looks through all the channels
     val onlyFavorites = group == FAVORITES && query.isBlank()
@@ -371,7 +397,7 @@ private fun LiveTab(lib: Library, query: String, takeLastChannel: () -> String?,
     }
     Column {
         if (arranging.active) ArrangingBar(arranging)
-        else GroupChips(lib.liveGroups, group, withAll = false) { group = it ?: FAVORITES }
+        else GroupChips(lib.liveGroups, group, withAll = false, reveal = moved) { group = it ?: FAVORITES }
         when {
             items == null -> Unit
             items.isEmpty() -> EmptyState(when {
