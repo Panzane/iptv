@@ -94,7 +94,9 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -176,6 +178,11 @@ fun PlayerScreen(entryId: Int, fromFavorites: Boolean, onChannel: (Entry, catego
         // Many channels have MP2 sound, which most phones can't decode: FFmpeg takes over when the phone can't.
         val renderers = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            // Some files have MP2 sound announced as MP3, on which the phone's MP3 decoder fails: FFmpeg reads both
+            .setMediaCodecSelector { mimeType, secure, tunneling ->
+                if (mimeType == MimeTypes.AUDIO_MPEG && FfmpegLibrary.supportsFormat(mimeType)) emptyList()
+                else MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+            }
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(
