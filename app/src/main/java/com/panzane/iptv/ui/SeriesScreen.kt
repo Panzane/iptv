@@ -34,6 +34,7 @@ import androidx.compose.material3.Tab as TabButton
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,8 +51,10 @@ import androidx.compose.ui.unit.dp
 import com.panzane.iptv.app
 import com.panzane.iptv.data.Entry
 import com.panzane.iptv.data.Series
+import com.panzane.iptv.data.news
 import com.panzane.iptv.data.nextEpisode
 import com.panzane.iptv.data.seriesKey
+import java.time.LocalDate
 
 /** A show's page: like a movie's, with its episodes and similar shows of the playlist in two tabs. */
 @Composable
@@ -64,6 +67,8 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
     val info = rememberTitleInfo(series?.let(app.titles::query))
     val titles by app.titles.titles.collectAsState()
     val similar by produceState(emptyList<Series>(), info, titles) { value = info?.let { app.titles.similarSeries(it) }.orEmpty() }
+    val schedules by app.titles.schedules.collectAsState()
+    LaunchedEffect(info?.tmdbId) { info?.tmdbId?.let { app.titles.refreshSchedules(listOf(it)) } }
     val list = rememberLazyListState()
     val focusPlay = remember { mutableStateOf(true) }
     val columns = if (isWideScreen()) 6 else 3
@@ -100,6 +105,7 @@ fun SeriesScreen(name: String, onBack: () -> Unit, onPlay: (Entry) -> Unit, onOp
                     ).joinToString(" "),
                     focusPlay = focusPlay,
                     onPlay = { onPlay(next) },
+                    news = info?.tmdbId?.let(schedules::get)?.news(series, watched, LocalDate.now()).orEmpty(),
                 )
             }
             if (similar.isNotEmpty()) {

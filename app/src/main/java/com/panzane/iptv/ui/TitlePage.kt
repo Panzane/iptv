@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -95,15 +97,15 @@ fun TitlePage(
     )
 }
 
-/** Picture with the name over it, facts, description and play button. [details] is the playlist's own title and group. */
+/** Picture with the name over it, facts, description and play button. [details] is the playlist's own title and group, [news] about its next episodes. */
 @Composable
 fun TitleHeader(
     name: String, info: TitleInfo?, playlistImage: String?, placeholder: ImageVector, details: String,
-    playLabel: String, focusPlay: MutableState<Boolean>, onPlay: () -> Unit,
+    playLabel: String, focusPlay: MutableState<Boolean>, onPlay: () -> Unit, news: List<String> = emptyList(),
 ) {
     val background = MaterialTheme.colorScheme.background
     if (isWideScreen()) {
-        WideTitleHeader(name, info, playlistImage, details, playLabel, focusPlay, onPlay)
+        WideTitleHeader(name, info, playlistImage, details, playLabel, focusPlay, onPlay, news)
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -124,6 +126,7 @@ fun TitleHeader(
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (info != null) TitleFacts(info)
             Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            News(news)
         }
         if (info?.overview != null) Overview(info.overview, 5, Modifier.padding(horizontal = 16.dp))
         PlayButton(playLabel, focusPlay, Modifier.fillMaxWidth().padding(horizontal = 16.dp), onPlay)
@@ -134,7 +137,7 @@ fun TitleHeader(
 @Composable
 private fun WideTitleHeader(
     name: String, info: TitleInfo?, playlistImage: String?, details: String,
-    playLabel: String, focusPlay: MutableState<Boolean>, onPlay: () -> Unit,
+    playLabel: String, focusPlay: MutableState<Boolean>, onPlay: () -> Unit, news: List<String>,
 ) {
     val background = MaterialTheme.colorScheme.background
     val height = LocalConfiguration.current.screenHeightDp.dp * 0.8f
@@ -154,9 +157,19 @@ private fun WideTitleHeader(
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (info != null) TitleFacts(info)
             Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            News(news)
             if (info?.overview != null) Overview(info.overview, 4)
             PlayButton(playLabel, focusPlay, Modifier.widthIn(min = 280.dp), onPlay)
         }
+    }
+}
+
+@Composable
+private fun News(lines: List<String>) {
+    if (lines.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Default.Event, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Column { lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } }
     }
 }
 

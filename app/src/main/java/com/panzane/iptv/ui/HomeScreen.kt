@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OpenWith
@@ -125,6 +126,8 @@ enum class Tab(val label: String, val icon: ImageVector) {
 internal const val FAVORITES = "\u0000favorites"
 /** The movies or shows in progress, likewise. Also tells them from the same ones in the other categories, see [ReturnFocus]. */
 private const val IN_PROGRESS = "\u0000inProgress:"
+/** The next episodes of the favorite shows. */
+internal const val UPCOMING = "\u0000upcoming:"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -324,6 +327,7 @@ private fun GroupChips(
     groups: List<String>, selected: String?, withAll: Boolean = true,
     /** Whether something was started; its category also stays as long as it is selected. */
     inProgress: Boolean = false,
+    upcoming: Boolean = false,
     /** Scrolls to the selected one at first: it was not chosen here. */
     reveal: Boolean = false,
     onSelect: (String?) -> Unit,
@@ -331,10 +335,11 @@ private fun GroupChips(
     if (groups.isEmpty()) return
     val default = if (withAll) null else FAVORITES
     val showInProgress = inProgress || selected == IN_PROGRESS
+    val showUpcoming = upcoming || selected == UPCOMING
     val row = rememberLazyListState()
     val current by rememberUpdatedState(selected)
     if (reveal) LaunchedEffect(Unit) {
-        val before = 1 + (if (withAll) 1 else 0) + (if (showInProgress) 1 else 0) // "Tout", "Favoris" and "En cours"
+        val before = 1 + (if (withAll) 1 else 0) + (if (showInProgress) 1 else 0) + (if (showUpcoming) 1 else 0) // "Tout", "Favoris"…
         // Again when the width changes: the screen only turns back upright after leaving the player
         snapshotFlow { row.layoutInfo.viewportSize.width }.filter { it > 0 }.collect {
             val index = if (current == FAVORITES) (if (withAll) 1 else 0) else groups.indexOf(current) + before
@@ -361,6 +366,14 @@ private fun GroupChips(
                 onClick = { onSelect(if (selected == IN_PROGRESS) default else IN_PROGRESS) },
                 label = { Text("En cours") },
                 leadingIcon = { Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)) },
+            )
+        }
+        if (showUpcoming) item {
+            FilterChip(
+                selected = selected == UPCOMING,
+                onClick = { onSelect(if (selected == UPCOMING) default else UPCOMING) },
+                label = { Text("À venir") },
+                leadingIcon = { Icon(Icons.Default.Event, null, Modifier.size(18.dp)) },
             )
         }
         items(groups) { g ->
@@ -519,7 +532,7 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
     val browsing = Browsing(if (enabled || !sort.needsKey) sort else SortOrder.PLAYLIST, genre.takeIf { enabled })
     val favorites = remember(lib, favs) { lib.series.filter { seriesKey(it) in favs } }
     val source = if (group == FAVORITES) favorites else lib.series
-    val filtered = rememberFiltered(source, query, group.takeIf { it != FAVORITES && it != IN_PROGRESS }, Series::name, Series::group)
+    val filtered = rememberFiltered(source, query, group.takeIf { it != FAVORITES && it != IN_PROGRESS && it != UPCOMING }, Series::name, Series::group)
     val items = rememberBrowsed(ContentType.SERIES, filtered, browsing, Series::name, titleRepo::query)
     val played by repo.played.collectAsState()
     val watched by repo.watched.collectAsState()
@@ -527,9 +540,10 @@ private fun SeriesTab(lib: Library, query: String, onOpen: (Series) -> Unit) {
         value = withContext(Dispatchers.Default) { lib.seriesInProgress(played, watched, repo::resumePosition) }
     }
     Column {
-        GroupChips(lib.seriesGroups, group, inProgress = !inProgress.isNullOrEmpty()) { group = it }
-        if (group != IN_PROGRESS) BrowseBar(ContentType.SERIES, browsing) { sort = it.sort; genre = it.genre }
+        GroupChips(lib.seriesGroups, group, inProgress = !inProgress.isNullOrEmpty(), upcoming = enabled) { group = it }
+        if (group != IN_PROGRESS && group != UPCOMING) BrowseBar(ContentType.SERIES, browsing) { sort = it.sort; genre = it.genre }
         when {
+            group == UPCOMING -> UpcomingEpisodes(favorites, query, returnFocus, onOpen)
             group == IN_PROGRESS -> InProgressGrid(inProgress, query, Series::name, Series::name, { seriesKey(it) in favs }, { repo.toggleFavorite(seriesKey(it)) }, returnFocus,
                 onRemove = { repo.dismiss(it.episodes) }) { s, modifier, onLongClick ->
                 val info = titles[titleRepo.query(s).key]

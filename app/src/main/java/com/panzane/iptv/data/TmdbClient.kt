@@ -10,6 +10,8 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import java.util.concurrent.TimeUnit
 
 class InvalidKeyException : IOException("Clé TMDB refusée")
@@ -48,6 +50,28 @@ class TmdbClient(http: OkHttpClient, private val apiKey: String, private val bas
         // Not everything is translated
         val english = if (french.values.any { it == null }) names("en-US") else emptyMap()
         return french.mapNotNull { (number, name) -> (name ?: english[number])?.let { number to it } }.toMap()
+    }
+
+    /** When the latest episodes of a show came out, and the next ones will. Null if TMDB doesn't know it. */
+    suspend fun schedule(showId: Int, today: LocalDate): Schedule? {
+        val show = get("tv/$showId", listOf("language" to LANGUAGE)) ?: return null
+        val last = show.optJSONObject("last_episode_to_air")?.airing()
+        val next = show.optJSONObject("next_episode_to_air")?.airing()
+        val since = today.minusDays(Schedule.RECENT_DAYS)
+        // The show only has one of each, but a season may come out all at once, or be known in advance
+        val seasons = setOfNotNull(last?.takeIf { it.date >= since }?.season, next?.season)
+        val episodes = seasons.flatMap { season ->
+            get("tv/$showId/season/$season", listOf("language" to LANGUAGE))?.optJSONArray("episodes")?.objects().orEmpty().mapNotNull { it.airing() }
+        }.filter { it.date >= since }
+        return Schedule(
+            System.currentTimeMillis(), ended = next == null && show.text("status") in ENDED,
+            (episodes + listOfNotNull(last, next)).distinctBy { it.season to it.episode }.sortedWith(compareBy({ it.date }, { it.season }, { it.episode })),
+        )
+    }
+
+    private fun JSONObject.airing(): Airing? {
+        val date = try { text("air_date")?.let(LocalDate::parse) } catch (e: DateTimeParseException) { null } ?: return null
+        return Airing(optInt("season_number"), optInt("episode_number"), text("name")?.takeUnless(GENERIC_NAME::matches), date)
     }
 
     private suspend fun ids(path: String, pages: Int): List<Int> {
@@ -145,6 +169,7 @@ class TmdbClient(http: OkHttpClient, private val apiKey: String, private val bas
     companion object {
         private const val LANGUAGE = "fr-FR"
         private val GENERIC_NAME = Regex("""[ÉEée]pisode\s*\d+""", RegexOption.IGNORE_CASE)
+        private val ENDED = setOf("Ended", "Canceled")
         private const val TRENDING_PAGES = 25 // of 20 titles; many aren't in the playlist
         private const val RECOMMENDATION_PAGES = 2
         private const val IMAGES = "https://image.tmdb.org/t/p"

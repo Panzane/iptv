@@ -146,6 +146,19 @@ class TitlesTest {
         assertEquals(emptyMap<Int, String>(), tmdb.episodeNames(615, 9)) // unknown season
     }
 
+    @Test fun datesOfTheNextEpisodes() = runBlocking {
+        responses["/tv/9/season/2"] = 200 to """{"episodes":[{"season_number":2,"episode_number":1,"name":"Vieux","air_date":"2026-11-01"},
+            {"season_number":2,"episode_number":7,"name":"Hier","air_date":"2026-12-27"},{"season_number":2,"episode_number":8,"name":"Épisode 8",
+            "air_date":"2027-01-03"},{"season_number":2,"episode_number":9,"name":"Plus tard","air_date":null}]}"""
+        responses["/tv/9?"] = 200 to """{"status":"Returning Series",
+            "last_episode_to_air":{"season_number":2,"episode_number":7,"name":"Hier","air_date":"2026-12-27"},
+            "next_episode_to_air":{"season_number":2,"episode_number":8,"name":"Épisode 8","air_date":"2027-01-03"}}"""
+        val schedule = tmdb.schedule(9, java.time.LocalDate.of(2026, 12, 28))!!
+        assertEquals(listOf(7 to "Hier", 8 to null), schedule.episodes.map { it.episode to it.name })
+        assertFalse(schedule.ended)
+        assertNull(tmdb.schedule(10, java.time.LocalDate.of(2026, 12, 28)))
+    }
+
     @Test fun unknownTitleAndRefusedKey() {
         responses["query=Rien"] = 200 to """{"results":[]}"""
         responses["query=Interdit"] = 401 to "{}"

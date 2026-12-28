@@ -25,9 +25,14 @@ import okhttp3.OkHttpClient
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 sealed interface IndexState {
     data object Idle : IndexState
@@ -70,6 +75,13 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
     private val recommendations = context.getSharedPreferences("recommendations", Context.MODE_PRIVATE)
     /** The names of the episodes of each season that was opened: "date|{number: name}". */
     private val episodes = context.getSharedPreferences("episodes", Context.MODE_PRIVATE)
+    /** By TMDB id: see [Schedule]. */
+    private val savedSchedules = context.getSharedPreferences("schedules", Context.MODE_PRIVATE)
+    private val _schedules = MutableStateFlow(
+        savedSchedules.all.mapNotNull { (id, json) -> Schedule.fromJson(json as String)?.let { id.toInt() to it } }.toMap()
+    )
+    /** The episodes that just came out or are to come, by TMDB id, for the shows given to [refreshSchedules]. */
+    val schedules: StateFlow<Map<Int, Schedule>> = _schedules.asStateFlow()
     private val manualStarts = MutableStateFlow(0)
     private val loaded = scope.launch(Dispatchers.IO) {
         val saved = store.all()
@@ -175,6 +187,29 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
             }
         } catch (_: IOException) {
             known.orEmpty() // those of the same genres are still found
+        }
+    }
+
+    /** Asks again, once a day, for the schedules of these shows. False when some couldn't be. */
+    suspend fun refreshSchedules(showIds: Collection<Int>): Boolean {
+        val key = _apiKey.value ?: return false
+        val now = System.currentTimeMillis()
+        val due = showIds.distinct().filter { now - (_schedules.value[it]?.checkedAt ?: 0) > SCHEDULE_MAX_AGE_MS }
+        val tmdb = TmdbClient(http, key)
+        val requests = Semaphore(PARALLEL_LOOKUPS)
+        return coroutineScope {
+            due.map { id ->
+                async {
+                    try {
+                        val schedule = requests.withPermit { tmdb.schedule(id, LocalDate.now()) } ?: Schedule(now, false, emptyList())
+                        savedSchedules.edit().putString("$id", schedule.toJson()).apply()
+                        _schedules.update { it + (id to schedule) }
+                        true
+                    } catch (_: IOException) {
+                        false // the previous one is kept
+                    }
+                }
+            }.awaitAll().all { it }
         }
     }
 
@@ -301,6 +336,7 @@ class TitleRepository(context: Context, private val http: OkHttpClient, private 
         private const val KEY_POPULAR_DATE = "popular_date"
         private const val POPULAR_MAX_AGE_MS = 7 * 24 * 3600_000L
         private const val RECOMMENDATIONS_MAX_AGE_MS = 7 * 24 * 3600_000L
+        private const val SCHEDULE_MAX_AGE_MS = 24 * 3600_000L
         private const val PARALLEL_LOOKUPS = 6
         private const val BATCH_SIZE = 100
         private const val MAX_FAILURES_IN_A_ROW = 12
