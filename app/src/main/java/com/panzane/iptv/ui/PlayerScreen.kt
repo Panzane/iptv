@@ -385,6 +385,7 @@ private fun LocalPlayer(
     // Back hides the controls, then shows the channels if there are any, then leaves
     var choosing by remember { mutableStateOf(false) }
     var shownCategory by remember { mutableIntStateOf(0) }
+    var categoryMoved by remember { mutableStateOf(false) } // since the list opened
     // The list closes by itself when nothing is done: counts the keys and touches it gets
     var listActions by remember { mutableIntStateOf(0) }
     if (choosing) LaunchedEffect(listActions) {
@@ -394,10 +395,12 @@ private fun LocalPlayer(
     val categoryCount by rememberUpdatedState(categories.size)
     fun choose() {
         shownCategory = categories.indexOfFirst { it.key == category }.coerceAtLeast(0)
+        categoryMoved = false
         choosing = true
     }
     fun moveCategory(by: Int) {
         shownCategory = (shownCategory + by).mod(categoryCount)
+        categoryMoved = true
     }
     val closing = controlsVisible && error == null && !choosing
     BackHandler(closing) {
@@ -535,7 +538,7 @@ private fun LocalPlayer(
             // There may be fewer of them since it opened, if the favorites were emptied from another device
             val shown = categories[shownCategory.coerceAtMost(categories.lastIndex)]
             ChannelList(
-                shown, entry.id,
+                shown, entry.id, fromTop = categoryMoved,
                 onMove = if (categories.size > 1) ::moveCategory else null,
                 onSelect = { choosing = false; onChannel(it, shown.key) },
                 onDismiss = { choosing = false },

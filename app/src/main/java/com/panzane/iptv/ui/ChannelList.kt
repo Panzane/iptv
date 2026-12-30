@@ -64,13 +64,14 @@ class ChannelCategory(val key: String, val channels: List<Entry>) {
 }
 
 /**
- * The channels of a category, on the left of the one being watched, which is selected first. [onMove] shows the
- * previous (-1) or next (1) category: left and right on the remote do the same. A tap on the video calls [onDismiss].
+ * The channels of a category, on the left of the one being watched, which is selected first unless [fromTop].
+ * [onMove] shows the previous (-1) or next (1) category: left and right on the remote do the same. A tap on the video
+ * calls [onDismiss].
  * [onTouch] is called as long as the screen is touched, whatever is there.
  */
 @Composable
 fun ChannelList(
-    category: ChannelCategory, currentId: Int,
+    category: ChannelCategory, currentId: Int, fromTop: Boolean,
     onMove: ((Int) -> Unit)?, onSelect: (Entry) -> Unit, onDismiss: () -> Unit, onTouch: () -> Unit,
 ) {
     val touched by rememberUpdatedState(onTouch)
@@ -93,7 +94,7 @@ fun ChannelList(
                             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
                         if (onMove != null) MoveButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Catégorie suivante") { onMove(1) }
                     }
-                    key(category.key) { Channels(category.channels, currentId, onSelect, Modifier.weight(1f).fillMaxWidth()) }
+                    key(category.key) { Channels(category.channels, currentId, fromTop, onSelect, Modifier.weight(1f).fillMaxWidth()) }
                 }
             }
         }
@@ -107,10 +108,10 @@ private fun MoveButton(icon: ImageVector, description: String, onClick: () -> Un
 }
 
 @Composable
-private fun Channels(channels: List<Entry>, currentId: Int, onSelect: (Entry) -> Unit, modifier: Modifier) {
+private fun Channels(channels: List<Entry>, currentId: Int, fromTop: Boolean, onSelect: (Entry) -> Unit, modifier: Modifier) {
     val input = LocalInputModeManager.current
-    // The first one when the channel being watched is in another category
-    val start = remember { channels.indexOfFirst { it.id == currentId }.coerceAtLeast(0) }
+    // The first one after changing category, even when coming back to that of the channel being watched
+    val start = remember { if (fromTop) 0 else channels.indexOfFirst { it.id == currentId }.coerceAtLeast(0) }
     val list = rememberLazyListState((start - ROWS_ABOVE).coerceAtLeast(0))
     val first = remember { FocusRequester() }
     var selected by remember { mutableStateOf(false) }
