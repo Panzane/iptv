@@ -153,11 +153,22 @@ fun HomeScreen(
     var typeNow by remember { mutableStateOf(false) }
 
     val wide = isWideScreen()
+    // With the remote, back goes from the list to the menu on its left, then leaves
+    val currentTab = remember { FocusRequester() }
+    var inMenu by remember { mutableStateOf(false) }
+    val withRemote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    BackHandler(wide && withRemote && !inMenu) { currentTab.requestFocus() }
     Row(Modifier.fillMaxSize()) {
-    if (wide) NavigationRail {
+    if (wide) NavigationRail(Modifier.onFocusChanged { inMenu = it.hasFocus }) {
         Spacer(Modifier.weight(1f))
         Tab.entries.forEach { t ->
-            NavigationRailItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(t.label) })
+            NavigationRailItem(
+                selected = tab == t,
+                onClick = { tab = t },
+                icon = { Icon(t.icon, null) },
+                label = { Text(t.label) },
+                modifier = if (tab == t) Modifier.focusRequester(currentTab) else Modifier,
+            )
         }
         Spacer(Modifier.weight(1f))
     }
